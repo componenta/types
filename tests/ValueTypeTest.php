@@ -92,8 +92,7 @@ test('callable detection follows public native PHP visibility', function (): voi
         [$fixture, 'run'], [$fixture, 'hidden'], [$fixture, 'protectedMethod'],
         [$fixture::class, 'staticRun'], [$fixture::class, 'staticHidden'],
         $fixture::class . '::staticRun', $fixture::class . '::run',
-        'strlen', 'STRLEN', 'missing_value_type_function', 'self::of', 'static::of',
-        ['self', 'of'], ['static', 'nameOf'], ['parent', 'of'],
+        'strlen', 'STRLEN', 'missing_value_type_function',
         [], ['strlen'], ['strlen', 'extra'], [null, 'run'],
         [ValueType::class, 'of'], ValueType::class . '::nameOf',
     ];
@@ -102,6 +101,22 @@ test('callable detection follows public native PHP visibility', function (): voi
         $expected = $callable ? ValueType::Callable : (is_array($value) ? ValueType::Array : ValueType::String);
         expect(ValueType::of($value))->toBe($expected)
             ->and(ValueType::nameOf($value))->toBe($expected->value);
+    }
+});
+
+test('contextual forms do not acquire the enum scope or emit deprecations', function (): void {
+    $values = ['self::of', 'static::of', 'parent::of', ['self', 'of'], ['static', 'nameOf'], ['parent', 'of']];
+    set_error_handler(static function (int $level, string $message): never {
+        throw new RuntimeException($message);
+    }, E_DEPRECATED);
+    try {
+        foreach ($values as $value) {
+            $expected = is_array($value) ? ValueType::Array : ValueType::String;
+            expect(ValueType::of($value))->toBe($expected)
+                ->and(ValueType::nameOf($value))->toBe($expected->value);
+        }
+    } finally {
+        restore_error_handler();
     }
 });
 

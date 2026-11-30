@@ -1,6 +1,6 @@
 {
     "name": "componenta/types",
-    "description": "Determine the actual runtime type and canonical type name of any PHP value.",
+    "description": "Determine the runtime category or class name of any PHP value, including callable detection.",
     "type": "library",
     "license": "MIT",
     "require": {
