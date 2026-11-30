@@ -454,3 +454,26 @@ test('variadic expect selects the mode from every expected type and classifies o
         spl_autoload_unregister($loader);
     }
 });
+
+
+test('expect accepts unpacked type arguments and a named trailing message', function (): void {
+    $arguments = [ValueType::Float, ValueType::Int, 'message' => 'Received %s.'];
+    expect(ValueType::expect(42, ValueType::String, ...$arguments))->toBe(ValueType::Int)
+        ->and(ValueType::expect('strlen', [ValueType::Array], ...[ValueType::String, ValueType::Callable]))
+        ->toBe(ValueType::Callable);
+
+    expect(fn() => ValueType::expect(false, ValueType::String, ...$arguments))
+        ->toThrow(InvalidArgumentException::class, 'Received bool.');
+    expect(fn() => ValueType::expect(42, ValueType::String, ...[ValueType::Float, 'First', 'message' => 'Second']))
+        ->toThrow(InvalidArgumentException::class, 'The mismatch message must be the final argument.');
+    expect(fn() => ValueType::expect(42, ValueType::String, ...['type' => ValueType::Int]))
+        ->toThrow(InvalidArgumentException::class, 'Only the mismatch message may be passed as a named variadic argument.');
+});
+
+test('native signature errors are distinct from invalid argument sequences', function (): void {
+    expect(fn() => ValueType::expect(42, 'int'))->toThrow(TypeError::class);
+    expect(fn() => ValueType::expect(42, ValueType::Int, null))->toThrow(TypeError::class);
+    expect(fn() => ValueType::expect(42, ValueType::Int, 1))->toThrow(TypeError::class);
+    expect(fn() => ValueType::expect(42, ValueType::Int, TypeMode::Native))->toThrow(TypeError::class);
+    expect(fn() => ValueType::expect(42, ValueType::Int, [ValueType::Float]))->toThrow(TypeError::class);
+});

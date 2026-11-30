@@ -5,6 +5,9 @@ declare(strict_types=1);
 use Componenta\Types\TypeMode;
 use Componenta\Types\ValueType;
 
+// The verifier runs in its own process. Deliberately shadow native function
+// names in the library namespace to ensure that classification uses PHP builtins.
+require_once __DIR__ . '/NativeFunctionShadows.php';
 require_once dirname(__DIR__) . '/src/TypeMode.php';
 require_once dirname(__DIR__) . '/src/ValueType.php';
 
@@ -23,9 +26,35 @@ $values = [
     [], [1, 'a', null], $recursive, [DateTime::class, 'createFromFormat'],
     new stdClass(), new DateTimeImmutable(), new ArrayIterator([]), new class {},
     static fn() => null, ValueType::Int, $stream, $closed,
+    new class { public function __invoke(): never { throw new RuntimeException('Candidate invoked.'); } },
+    [new DateTimeImmutable(), 'format'], [DateTimeImmutable::class, 'format'],
+    [DateTimeImmutable::class, 'missingMethod'], [1 => 'format', 0 => new DateTimeImmutable()],
 ];
 
+/**
+ * Verify the outcome against the independent native category oracle.
+ * A null success denotes a mismatch and requires the exact diagnostic.
+ */
+function checkExpectation(callable $operation, ?string $success, string $failure): void
+{
+    try {
+        $result = $operation();
+    } catch (InvalidArgumentException $error) {
+        if ($success !== null || $error->getMessage() !== $failure) {
+            throw new RuntimeException('Unexpected expectation failure.', previous: $error);
+        }
+
+        return;
+    }
+
+    if ($success === null || $result->value !== $success) {
+        throw new RuntimeException('Unexpected expectation result.');
+    }
+}
+
 $checks = 0;
+$expectations = 0;
+$cases = ValueType::cases();
 try {
     foreach ($values as $value) {
         // Use the independent native diagnostic API for scalar and closed-resource
@@ -53,9 +82,38 @@ try {
             }
             ++$checks;
         }
+
+        // Every ordered pair of enum cases, including duplicates, both public
+        // calling forms and exact mismatch diagnostics. Single-case checks also
+        // cover all mismatches, not merely the matching case.
+        foreach ($cases as $first) {
+            $actual = $first === ValueType::Callable ? $expected : $native;
+            $success = $first->value === $actual ? $actual : null;
+            checkExpectation(
+                static fn() => ValueType::expect($value, $first),
+                $success,
+                "Expected one of [{$first->value}], got {$actual}.",
+            );
+            ++$expectations;
+
+            foreach ($cases as $second) {
+                $actual = $first === ValueType::Callable || $second === ValueType::Callable ? $expected : $native;
+                $success = $actual === $first->value || $actual === $second->value ? $actual : null;
+                $failure = "Expected one of [{$first->value}, {$second->value}], got {$actual}.";
+
+                checkExpectation(static fn() => ValueType::expect($value, [$first, $second]), $success, $failure);
+                checkExpectation(static fn() => ValueType::expect($value, $first, $second), $success, $failure);
+                checkExpectation(
+                    static fn() => ValueType::expect($value, $first, $second, message: 'Actual %s.'),
+                    $success,
+                    "Actual {$actual}.",
+                );
+                $expectations += 3;
+            }
+        }
     }
 } finally {
     fclose($stream);
 }
 
-printf("OK: %d native value-type differential checks\n", $checks);
+printf("OK: %d native value-type differential checks; %d exhaustive expectation checks\n", $checks, $expectations);

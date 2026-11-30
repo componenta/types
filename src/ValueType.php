@@ -31,7 +31,7 @@ enum ValueType: string
             // Binding to null is guaranteed to succeed and initialized only once.
             /** @var \Closure(mixed): bool $isCallable */
             static $isCallable = \Closure::bind(
-                static fn(mixed $candidate): bool => is_callable($candidate),
+                static fn(mixed $candidate): bool => \is_callable($candidate),
                 null,
                 null,
             );
@@ -41,7 +41,7 @@ enum ValueType: string
             }
         }
 
-        $native = gettype($value);
+        $native = \gettype($value);
 
         return match ($native) {
             'NULL' => self::Null,
@@ -59,7 +59,7 @@ enum ValueType: string
      */
     public static function nameOf(mixed $value, TypeMode $mode = TypeMode::CallableFirst): string
     {
-        if (is_object($value)) {
+        if (\is_object($value)) {
             return $value::class;
         }
 
@@ -90,7 +90,7 @@ enum ValueType: string
                 throw new InvalidArgumentException('The mismatch message must be the final argument.');
             }
 
-            if (is_string($key) && ($key !== 'message' || !is_string($argument))) {
+            if (\is_string($key) && ($key !== 'message' || !\is_string($argument))) {
                 throw new InvalidArgumentException('Only the mismatch message may be passed as a named variadic argument.');
             }
 
@@ -101,20 +101,20 @@ enum ValueType: string
             }
         }
 
-        $mode = in_array(self::Callable, $types, true) ? TypeMode::CallableFirst : TypeMode::Native;
+        $mode = \in_array(self::Callable, $types, true) ? TypeMode::CallableFirst : TypeMode::Native;
         $actual = self::of($value, $mode);
 
-        if (in_array($actual, $types, true)) {
+        if (\in_array($actual, $types, true)) {
             return $actual;
         }
 
         throw new InvalidArgumentException($message === null
-            ? sprintf(
+            ? \sprintf(
                 'Expected one of [%s], got %s.',
-                implode(', ', array_map(static fn(self $type): string => $type->value, $types)),
+                \implode(', ', \array_map(static fn(self $type): string => $type->value, $types)),
                 $actual->value,
             )
-            : str_replace('%s', $actual->value, $message),
+            : \str_replace('%s', $actual->value, $message),
         );
     }
 
@@ -127,11 +127,11 @@ enum ValueType: string
      */
     private static function validateExpected(array $expected): array
     {
-        if ($expected === [] || !array_is_list($expected)) {
+        if ($expected === [] || !\array_is_list($expected)) {
             throw new InvalidArgumentException('Expected types must be a non-empty list of ValueType cases.');
         }
 
-        return array_map(static function (mixed $type): self {
+        return \array_map(static function (mixed $type): self {
             if (!$type instanceof self) {
                 throw new InvalidArgumentException('Each expected type must be a ValueType case.');
             }
