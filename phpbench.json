@@ -1,0 +1,7 @@
+{
+    "bootstrap": "vendor/autoload.php",
+    "path": "benchmarks",
+    "runner": {
+        "file_pattern": "*Bench.php"
+    }
+}

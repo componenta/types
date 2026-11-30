@@ -1,0 +1,177 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Componenta\Types;
+
+use Closure;
+use Componenta\Types\Exception\InvalidTypeException;
+use ReflectionIntersectionType;
+use ReflectionNamedType;
+use ReflectionType;
+use ReflectionUnionType;
+
+/** Pure predicates except for callable lookup and any user autoloaders it invokes. */
+final class TypeMatcher
+{
+    private function __construct() {}
+
+    /**
+     * Named strings are built-in names, class/interface names or contextual names.
+     * Use native ReflectionType for composite syntax, or matchesAny/matchesAll.
+     * @throws InvalidTypeException
+     */
+    public static function matches(
+        mixed $value,
+        BuiltinType|string|ReflectionType $type,
+        TypeMatchMode $mode = TypeMatchMode::Exact,
+        ?TypeContext $context = null,
+    ): bool {
+        if ($type instanceof BuiltinType) {
+            return self::builtin($value, $type, $mode, $context);
+        }
+
+        if (is_string($type)) {
+            return self::named($value, $type, $mode, $context);
+        }
+
+        if ($type instanceof ReflectionNamedType) {
+            return ($value === null && $type->allowsNull())
+                || self::named($value, $type->getName(), $mode, $context);
+        }
+
+        if ($type instanceof ReflectionUnionType) {
+            $callable = false;
+            foreach ($type->getTypes() as $member) {
+                // A matching ordinary member needs no callable lookup/autoload.
+                if ($member instanceof ReflectionNamedType && $member->getName() === 'callable') {
+                    $callable = true;
+                    continue;
+                }
+                if (self::matches($value, $member, $mode, $context)) {
+                    return true;
+                }
+            }
+
+            return $callable && self::builtin($value, BuiltinType::Callable, $mode, $context);
+        }
+
+        if ($type instanceof ReflectionIntersectionType) {
+            return self::matchesAll($value, $type->getTypes(), $mode, $context);
+        }
+
+        throw new InvalidTypeException('Unsupported reflection type: ' . $type::class);
+    }
+
+    /**
+     * Logical disjunction; empty input is false. Evaluated in supplied order.
+     * @param list<BuiltinType|string|ReflectionType> $types
+     * @throws InvalidTypeException
+     */
+    public static function matchesAny(
+        mixed $value,
+        array $types,
+        TypeMatchMode $mode = TypeMatchMode::Exact,
+        ?TypeContext $context = null,
+    ): bool {
+        foreach ($types as $type) {
+            if (self::matches($value, $type, $mode, $context)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Logical conjunction; empty input is true. Evaluated in supplied order.
+     * @param list<BuiltinType|string|ReflectionType> $types
+     * @throws InvalidTypeException
+     */
+    public static function matchesAll(
+        mixed $value,
+        array $types,
+        TypeMatchMode $mode = TypeMatchMode::Exact,
+        ?TypeContext $context = null,
+    ): bool {
+        foreach ($types as $type) {
+            if (!self::matches($value, $type, $mode, $context)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static function named(
+        mixed $value,
+        string $name,
+        TypeMatchMode $mode,
+        ?TypeContext $context,
+    ): bool {
+        $keyword = strtolower($name);
+        $builtin = BuiltinType::tryFrom($keyword);
+        if ($builtin !== null) {
+            return self::builtin($value, $builtin, $mode, $context);
+        }
+
+        if (in_array($keyword, ['self', 'parent', 'static'], true)) {
+            if ($context === null) {
+                throw new InvalidTypeException($keyword . ' requires a type context.');
+            }
+            $name = $context->resolve($keyword);
+        } else {
+            // Validate named syntax, but allow already-loaded anonymous class names.
+            $unqualified = str_starts_with($name, '\\') ? substr($name, 1) : $name;
+            foreach (explode('\\', $unqualified) as $segment) {
+                if (preg_match('~\A[a-zA-Z_\x80-\xff][a-zA-Z_0-9\x80-\xff]*\z~D', $segment) !== 1) {
+                    if (class_exists($name, false)) {
+                        break;
+                    }
+                    throw new InvalidTypeException('Expected a single named type.');
+                }
+            }
+        }
+
+        return is_object($value) && $value instanceof $name;
+    }
+
+    private static function builtin(
+        mixed $value,
+        BuiltinType $type,
+        TypeMatchMode $mode,
+        ?TypeContext $context,
+    ): bool {
+        return match ($type) {
+            BuiltinType::Array => is_array($value),
+            BuiltinType::Bool => is_bool($value),
+            BuiltinType::Callable => self::callable($value, $context),
+            BuiltinType::False => $value === false,
+            BuiltinType::Float => is_float($value)
+                || ($mode === TypeMatchMode::StrictParameter && is_int($value)),
+            BuiltinType::Int => is_int($value),
+            BuiltinType::Iterable => is_iterable($value),
+            BuiltinType::Mixed => true,
+            BuiltinType::Never, BuiltinType::Void => false,
+            BuiltinType::Null => $value === null,
+            BuiltinType::Object => is_object($value),
+            BuiltinType::Resource => is_resource($value),
+            BuiltinType::String => is_string($value),
+            BuiltinType::True => $value === true,
+        };
+    }
+
+    private static function callable(mixed $value, ?TypeContext $context): bool
+    {
+        if ($value instanceof Closure) {
+            return true;
+        }
+
+        $declaringClass = $context?->declaringClass;
+        // Match public/global visibility when no effective userland scope exists.
+        $scope = $declaringClass?->isUserDefined() === true ? $declaringClass->getName() : null;
+        $check = Closure::bind(static fn(mixed $candidate): bool => is_callable($candidate), null, $scope);
+
+        return $check !== null && $check($value);
+    }
+}

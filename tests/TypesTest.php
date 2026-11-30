@@ -1,0 +1,211 @@
+<?php
+
+declare(strict_types=1);
+
+use Componenta\Types\BuiltinType as T;
+use Componenta\Types\ClassName;
+use Componenta\Types\Exception\InvalidTypeException;
+use Componenta\Types\Exception\TypeExceptionInterface;
+use Componenta\Types\Exception\TypeMismatchException;
+use Componenta\Types\TypeAssert;
+use Componenta\Types\TypeContext;
+use Componenta\Types\TypeMatcher as M;
+use Componenta\Types\TypeMatchMode as Mode;
+use Componenta\Types\Tests\{A, B, Base, C, Child, Invokable, Kind, Marker, OnlyB};
+
+require_once __DIR__ . '/Fixtures.php';
+
+test('named builtins are independent native predicates', function (): void {
+    $stream = fopen('php://memory', 'r+');
+    $closed = fopen('php://memory', 'r+');
+    fclose($closed);
+    try {
+        $values = [null, true, false, 0, 1, -1, 0.0, INF, NAN, 'strlen', '', '42', [], [Base::class, 'visible'],
+            new stdClass(), new ArrayIterator([]), new Invokable(), static fn() => null, Kind::One, $stream, $closed];
+        foreach ($values as $v) {
+            $expected = [
+                'array' => is_array($v), 'bool' => is_bool($v), 'callable' => is_callable($v),
+                'false' => $v === false, 'float' => is_float($v), 'int' => is_int($v),
+                'iterable' => is_iterable($v), 'mixed' => true, 'never' => false,
+                'null' => $v === null, 'object' => is_object($v), 'resource' => is_resource($v),
+                'string' => is_string($v), 'true' => $v === true, 'void' => false,
+            ];
+            foreach (T::cases() as $type) {
+                expect(M::matches($v, $type))->toBe($expected[$type->value]);
+                expect(M::matches($v, strtoupper($type->value)))->toBe($expected[$type->value]);
+            }
+        }
+    } finally {
+        fclose($stream);
+    }
+});
+
+test('strict parameter mode widens int to float but never coerces', function (): void {
+    expect(M::matches(1, T::Float))->toBeFalse()
+        ->and(M::matches(1, T::Float, Mode::StrictParameter))->toBeTrue()
+        ->and(M::matches('1', T::Float, Mode::StrictParameter))->toBeFalse()
+        ->and(M::matches(1.0, T::Int, Mode::StrictParameter))->toBeFalse()
+        ->and(M::matches(true, T::Int, Mode::StrictParameter))->toBeFalse();
+});
+
+test('class matches support aliases, inheritance, interfaces, enums and anonymous classes', function (): void {
+    $object = new Child();
+    $anon = new class implements A {};
+    $alias = __NAMESPACE__ . 'ComponentaTypesTestAlias';
+    class_alias(Child::class, $alias);
+    expect(M::matches($object, A::class))->toBeTrue()
+        ->and(M::matches($object, Base::class))->toBeTrue()
+        ->and(M::matches($object, B::class))->toBeTrue()
+        ->and(M::matches($object, $alias))->toBeTrue()
+        ->and(M::matches($object, '\\' . strtolower(Child::class)))->toBeTrue()
+        ->and(M::matches(Child::class, Child::class))->toBeFalse()
+        ->and(M::matches(Kind::One, Kind::class))->toBeTrue()
+        ->and(M::matches($anon, $anon::class))->toBeTrue()
+        ->and(M::matches($object, OnlyB::class))->toBeFalse()
+        ->and(M::matches($object, 'MissingClassForTypesTest'))->toBeFalse();
+});
+
+test('reflection supports nullable, union, intersection, DNF and named types', function (): void {
+    $params = (new ReflectionMethod(Base::class, 'types'))->getParameters();
+    $context = new TypeContext(new ReflectionClass(Base::class), new ReflectionClass(Child::class));
+    expect(M::matches(new Child(), $params[0]->getType(), context: $context))->toBeTrue()
+        ->and(M::matches(null, $params[1]->getType()))->toBeTrue()
+        ->and(M::matches(new Base(), $params[1]->getType()))->toBeTrue()
+        ->and(M::matches(new OnlyB(), $params[1]->getType()))->toBeFalse()
+        ->and(M::matches(1, $params[2]->getType(), Mode::StrictParameter))->toBeTrue()
+        ->and(M::matches([], $params[3]->getType()))->toBeTrue()
+        ->and(M::matches('strlen', $params[4]->getType()))->toBeTrue();
+    $dnf = $params[5]->getType();
+    expect(M::matches(new Child(), $dnf))->toBeTrue()
+        ->and(M::matches(new Base(), $dnf))->toBeFalse()
+        ->and(M::matches(new OnlyB(), $dnf))->toBeFalse()
+        ->and(M::matches(7, $dnf))->toBeTrue()
+        ->and(M::matches(null, $dnf))->toBeTrue()
+        ->and(M::matches('7', $dnf))->toBeFalse();
+    $return = (new ReflectionMethod(Base::class, 'types'))->getReturnType();
+    expect(M::matches(new Child(), $return, context: $context))->toBeTrue()
+        ->and(M::matches(new Base(), $return, context: $context))->toBeFalse();
+    $parent = (new ReflectionMethod(Child::class, 'parentType'))->getReturnType();
+    expect(M::matches(new Base(), $parent, context: new TypeContext(new ReflectionClass(Child::class))))->toBeTrue();
+});
+
+test('callable visibility is checked in the effective scope', function (): void {
+    $base = new TypeContext(new ReflectionClass(Base::class));
+    $child = new TypeContext(new ReflectionClass(Child::class));
+    $internal = new TypeContext(new ReflectionClass(DateTime::class));
+    expect(M::matches([Base::class, 'hidden'], T::Callable))->toBeFalse()
+        ->and(M::matches([Base::class, 'hidden'], T::Callable, context: $base))->toBeTrue()
+        ->and(M::matches([Base::class, 'hidden'], T::Callable, context: $child))->toBeFalse()
+        ->and(M::matches([Base::class, 'protectedMethod'], T::Callable, context: $child))->toBeTrue()
+        ->and(M::matches([Base::class, 'protectedMethod'], T::Callable, context: $internal))->toBeFalse()
+        ->and(M::matches([Base::class, 'visible'], T::Callable, context: $internal))->toBeTrue();
+});
+
+test('native union skips callable lookup for ordinary matches', function (): void {
+    $type = (new ReflectionFunction(static function (string|callable $value): void {}))->getParameters()[0]->getType();
+    $loads = [];
+    $loader = static function (string $class) use (&$loads): void { $loads[] = $class; };
+    spl_autoload_register($loader);
+    try {
+        expect(M::matches('MissingTypeForAutoload::run', $type))->toBeTrue()
+            ->and(M::matches('MissingTypeForAutoload::run', 'string'))->toBeTrue()
+            ->and(M::matches(new stdClass(), 'MissingTypeForAutoload'))->toBeFalse()
+            ->and(ClassName::exists('MissingTypeForAutoload'))->toBeFalse()
+            ->and($loads)->toBe([]);
+        expect(ClassName::exists('MissingTypeForAutoload', true))->toBeFalse()
+            ->and($loads)->toBe(['MissingTypeForAutoload']);
+    } finally {
+        spl_autoload_unregister($loader);
+    }
+});
+
+test('named declaration helpers handle aliases and inheritance without accidental equality', function (): void {
+    $alias = 'ComponentaTypesClassNameAlias';
+    class_alias(Child::class, $alias);
+    expect(ClassName::exists(Marker::class))->toBeTrue()
+        ->and(ClassName::exists(A::class))->toBeTrue()
+        ->and(ClassName::isClass(Kind::class))->toBeTrue()
+        ->and(ClassName::isClass(A::class))->toBeFalse()
+        ->and(ClassName::isInterface(A::class))->toBeTrue()
+        ->and(ClassName::isInterface(Base::class))->toBeFalse()
+        ->and(ClassName::isTrait(Marker::class))->toBeTrue()
+        ->and(ClassName::isTrait(Base::class))->toBeFalse()
+        ->and(ClassName::isEnum(Kind::class))->toBeTrue()
+        ->and(ClassName::isEnum(Base::class))->toBeFalse()
+        ->and(ClassName::canonical($alias))->toBe(Child::class)
+        ->and(ClassName::canonical('NoSuchTypesClass'))->toBeNull()
+        ->and(ClassName::equals('\\' . strtolower(Child::class), $alias))->toBeTrue()
+        ->and(ClassName::equals(Base::class, Child::class))->toBeFalse()
+        ->and(ClassName::equals('NoSuchTypesClass', 'NoSuchTypesClass'))->toBeFalse()
+        ->and(ClassName::isSubclassOf(Child::class, Base::class))->toBeTrue()
+        ->and(ClassName::isSubclassOf(Child::class, A::class))->toBeTrue()
+        ->and(ClassName::isSubclassOf(C::class, A::class))->toBeTrue()
+        ->and(ClassName::isSubclassOf(Base::class, Child::class))->toBeFalse()
+        ->and(ClassName::isSubclassOf($alias, Child::class))->toBeFalse()
+        ->and(ClassName::isSubclassOf('NoSuchTypesClass', Base::class))->toBeFalse()
+        ->and(ClassName::isSubclassOf(Base::class, 'NoSuchTypesClass'))->toBeFalse();
+});
+
+test('logical composition has explicit empty and short-circuit semantics', function (): void {
+    expect(M::matchesAny(1, [T::String, T::Int]))->toBeTrue()
+        ->and(M::matchesAny(1, [T::String, T::Float]))->toBeFalse()
+        ->and(M::matchesAny(1, []))->toBeFalse()
+        ->and(M::matchesAll(new Child(), [A::class, B::class]))->toBeTrue()
+        ->and(M::matchesAll(new Base(), [A::class, B::class]))->toBeFalse()
+        ->and(M::matchesAll(null, []))->toBeTrue()
+        ->and(M::matchesAny(1, [T::Int, 'int|string']))->toBeTrue()
+        ->and(M::matchesAll(1, [T::String, 'int|string']))->toBeFalse();
+});
+
+test('invalid type descriptions and missing context are distinct from mismatches', function (): void {
+    foreach (['', '?int', 'int|string', 'A&B', 'list<int>', 'self', 'parent', 'static'] as $name) {
+        expect(fn() => M::matches(null, $name))->toThrow(InvalidTypeException::class);
+    }
+    $context = new TypeContext(new ReflectionClass(Base::class));
+    expect(fn() => M::matches(new Base(), 'parent', context: $context))->toThrow(InvalidTypeException::class)
+        ->and(fn() => M::matches(new Base(), 'static', context: $context))->toThrow(InvalidTypeException::class)
+        ->and(fn() => new TypeContext(new ReflectionClass(Base::class), new ReflectionClass(OnlyB::class)))->toThrow(InvalidTypeException::class)
+        ->and(fn() => new TypeContext(new ReflectionClass(Base::class), new ReflectionClass(Marker::class)))->toThrow(InvalidTypeException::class)
+        ->and(fn() => $context->resolve('int'))->toThrow(InvalidTypeException::class);
+});
+
+test('assertions do not convert or expose value contents', function (): void {
+    TypeAssert::matches('strlen', T::String);
+    TypeAssert::instanceOf(new Child(), A::class);
+    TypeAssert::notNull(false);
+    expect(fn() => TypeAssert::matches('secret-token', T::Int))
+        ->toThrow(TypeMismatchException::class, 'Expected int, got string.');
+    expect(fn() => TypeAssert::matches('secret-token', 'int'))
+        ->toThrow(TypeExceptionInterface::class);
+    expect(fn() => TypeAssert::instanceOf(new OnlyB(), A::class))->toThrow(TypeMismatchException::class);
+    expect(fn() => TypeAssert::notNull(null))->toThrow(TypeMismatchException::class);
+    expect(fn() => TypeAssert::matches(null, '?int'))->toThrow(InvalidTypeException::class);
+});
+
+test('strict parameter mode agrees with PHP for representative native declarations', function (): void {
+    $functions = [
+        static function (int $v): void {},
+        static function (float $v): void {},
+        static function (string $v): void {},
+        static function (bool $v): void {},
+        static function (?A $v): void {},
+        static function (A&B $v): void {},
+        static function ((A&B)|int|null $v): void {},
+        static function (array|callable $v): void {},
+        static function (iterable $v): void {},
+    ];
+    $values = [null, true, false, 0, 0.0, 1.5, '1', 'strlen', [], [Base::class, 'visible'], new Base(), new Child(),
+        new OnlyB(), new ArrayIterator([]), new Invokable(), static fn() => null];
+    foreach ($functions as $function) {
+        $type = (new ReflectionFunction($function))->getParameters()[0]->getType();
+        foreach ($values as $value) {
+            try {
+                $function($value);
+                $accepted = true;
+            } catch (TypeError) {
+                $accepted = false;
+            }
+            expect(M::matches($value, $type, Mode::StrictParameter))->toBe($accepted);
+        }
+    }
+});

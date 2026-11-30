@@ -1,0 +1,38 @@
+{
+    "name": "componenta/types",
+    "description": "Strict runtime type matching and assertions for PHP.",
+    "type": "library",
+    "license": "MIT",
+    "require": {
+        "php": "^8.5"
+    },
+    "require-dev": {
+        "pestphp/pest": "^4.0",
+        "phpbench/phpbench": "^1.7",
+        "phpstan/phpstan": "^2.1"
+    },
+    "autoload": {
+        "psr-4": {
+            "Componenta\\Types\\": "src/"
+        }
+    },
+    "config": {
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        },
+        "sort-packages": true
+    },
+    "scripts": {
+        "test": "@php vendor/bin/pest",
+        "analyse": "@php vendor/bin/phpstan analyse src --level=max --no-progress",
+        "coverage": "@php vendor/bin/pest --coverage --min=100",
+        "mutate": "@php vendor/bin/pest --mutate --everything --min=90",
+        "bench": "@php vendor/bin/phpbench run --report=aggregate",
+        "test:standalone": "@php tests/verify.php"
+    },
+    "extra": {
+        "branch-alias": {
+            "dev-main": "1.0.x-dev"
+        }
+    }
+}
