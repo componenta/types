@@ -505,10 +505,78 @@ test('native self and parent types retain declaration identity', function (): vo
     $context = new TypeContext(new ReflectionClass(Base::class));
     $self = (new ReflectionMethod(Base::class, 'types'))->getParameters()[0]->getType();
     expect(M::matches(new Child(), $self, context: $context))->toBeTrue()
-        ->and(M::matches(new OnlyB(), $self, context: $context))->toBeFalse()
-        ->and(fn() => M::matches(new Child(), $self))->toThrow(InvalidTypeException::class);
+        ->and(M::matches(new OnlyB(), $self, context: $context))->toBeFalse();
+    // PHP 8.5 can resolve self and parent to class names before reflection.
+    if ($self->getName() === 'self') {
+        expect(fn() => M::matches(new Child(), $self))->toThrow(InvalidTypeException::class);
+    } else {
+        expect($self->getName())->toBe(Base::class)
+            ->and(M::matches(new Child(), $self))->toBeTrue()
+            ->and(M::matches(new OnlyB(), $self))->toBeFalse();
+    }
     $parent = (new ReflectionMethod(Child::class, 'parentType'))->getReturnType();
     expect(M::matches(new Base(), $parent, context: new TypeContext(new ReflectionClass(Child::class))))->toBeTrue()
-        ->and(M::matches(new OnlyB(), $parent, context: new TypeContext(new ReflectionClass(Child::class))))->toBeFalse()
-        ->and(fn() => M::matches(new Base(), $parent))->toThrow(InvalidTypeException::class);
+        ->and(M::matches(new OnlyB(), $parent, context: new TypeContext(new ReflectionClass(Child::class))))->toBeFalse();
+    if ($parent->getName() === 'parent') {
+        expect(fn() => M::matches(new Base(), $parent))->toThrow(InvalidTypeException::class);
+    } else {
+        expect($parent->getName())->toBe(Base::class)
+            ->and(M::matches(new Base(), $parent))->toBeTrue()
+            ->and(M::matches(new OnlyB(), $parent))->toBeFalse();
+    }
+});
+
+
+test('global callable matching agrees with native parameters for magic methods and malformed pairs', function (): void {
+    $magic = new class {
+        public function __call(string $name, array $arguments): never { throw new RuntimeException('Unexpected invocation.'); }
+        public static function __callStatic(string $name, array $arguments): never { throw new RuntimeException('Unexpected invocation.'); }
+        public function __invoke(): never { throw new RuntimeException('Unexpected invocation.'); }
+    };
+    $native = static function (callable $value): void {};
+    $type = (new ReflectionFunction($native))->getParameters()[0]->getType();
+    $values = [
+        $magic, [$magic, 'unknown'], [$magic::class, 'unknown'], $magic::class . '::unknown',
+        static fn() => throw new RuntimeException('Unexpected invocation.'),
+        [], ['strlen'], ['strlen', 'extra'], [1 => 'visible', 0 => Base::class],
+        ['class' => Base::class, 'method' => 'visible'], [0 => Base::class, 2 => 'visible'],
+        [Base::class, 'visible', 'extra'], [null, 'visible'], [Base::class, null],
+        [Base::class, 12], [new stdClass(), 'unknown'], [Child::class, 'instancePublic'],
+        [new Child(), 'instancePublic'], [Base::class, 'hidden'],
+    ];
+    foreach ($values as $value) {
+        try {
+            $native($value);
+            $accepted = true;
+        } catch (TypeError) {
+            $accepted = false;
+        }
+        expect(M::matches($value, $type))->toBe($accepted)
+            ->and(M::matches($value, T::Callable))->toBe($accepted);
+    }
+});
+
+test('callable lookup propagates autoloader exceptions without invoking the candidate', function (): void {
+    $loads = [];
+    $failure = new RuntimeException('autoload failure');
+    $loader = static function (string $class) use (&$loads, $failure): void {
+        $loads[] = $class;
+        if ($class === 'TypesFailingCallable') {
+            throw $failure;
+        }
+    };
+    spl_autoload_register($loader);
+    try {
+        expect(M::matches('TypesFailingCallable::run', T::String))->toBeTrue()
+            ->and($loads)->toBe([]);
+        try {
+            M::matches('TypesFailingCallable::run', T::Callable);
+            test()->fail('Expected autoload failure.');
+        } catch (RuntimeException $error) {
+            expect($error)->toBe($failure);
+        }
+        expect($loads)->toBe(['TypesFailingCallable']);
+    } finally {
+        spl_autoload_unregister($loader);
+    }
 });

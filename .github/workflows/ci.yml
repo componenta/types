@@ -24,4 +24,6 @@ jobs:
       - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: composer mutate
       - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        env:
+          XDEBUG_MODE: 'off'
         run: composer bench
