@@ -48,6 +48,13 @@ final class ValueTypeBench
         }
     }
 
+    public function benchExpectDefaultMessage(): void
+    {
+        if (ValueType::expect('', $this->value, ValueType::Int) !== ValueType::Int) {
+            throw new \LogicException('Unexpected type.');
+        }
+    }
+
     public function benchExpectVariadic(): void
     {
         if (ValueType::expect('Unexpected %s.', $this->value, ValueType::Float, ValueType::Int) !== ValueType::Int) {

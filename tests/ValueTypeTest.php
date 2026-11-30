@@ -273,7 +273,7 @@ test('expect infers callable precedence exclusively from every expected type', f
         ->and(ValueType::expect($message, new stdClass(), ValueType::Callable, ValueType::Object))->toBe(ValueType::Object);
 });
 
-test('expect uses the supplied literal message and only interpolates the detected category', function (): void {
+test('expect uses the default or supplied message and only interpolates category names', function (): void {
     $secret = 'secret-token-do-not-log';
     $cases = [
         [$secret, [ValueType::Int], 'Expected int, got %s.', 'Expected int, got string.'],
@@ -282,7 +282,13 @@ test('expect uses the supplied literal message and only interpolates the detecte
         ['strlen', [ValueType::Array], 'Received %s.', 'Received string.'],
         ['strlen', [ValueType::Int], 'Received %s.', 'Received string.'],
         [42, [ValueType::Callable], 'Callback required; got %s.', 'Callback required; got int.'],
-        [false, [ValueType::String], '', ''],
+        [false, [ValueType::String], '', 'Expected one of [string], got bool.'],
+        [false, [ValueType::Int, ValueType::Float, ValueType::Callable], '', 'Expected one of [int, float, callable], got bool.'],
+        ['strlen', [ValueType::Int], '', 'Expected one of [int], got string.'],
+        ['strlen', [ValueType::Int, ValueType::Array], '', 'Expected one of [int, array], got string.'],
+        [$secret, [ValueType::Int, ValueType::Int], '', 'Expected one of [int, int], got string.'],
+        [false, [ValueType::String], '0', '0'],
+        [false, [ValueType::String], ' ', ' '],
         [$secret, [ValueType::Int], 'Invalid argument.', 'Invalid argument.'],
         [42, [ValueType::String], '100% invalid: %s; %d remains literal.', '100% invalid: int; %d remains literal.'],
     ];
@@ -298,19 +304,23 @@ test('expect uses the supplied literal message and only interpolates the detecte
         }
     }
 
-    expect(ValueType::expect('Unused %s', 42, ValueType::Int))->toBe(ValueType::Int);
+    expect(ValueType::expect('Unused %s', 42, ValueType::Int))->toBe(ValueType::Int)
+        ->and(ValueType::expect('', 42, ValueType::Int))->toBe(ValueType::Int)
+        ->and(ValueType::expect('', 'strlen', ValueType::String, ValueType::Callable))->toBe(ValueType::Callable);
 });
 
-test('expect rejects an empty type sequence before inspecting the value', function (): void {
+test('expect requires a first expected type before inspecting the value', function (): void {
     $class = 'ComponentaTypesEmptyExpected';
     $loads = [];
     $loader = static function (string $name) use (&$loads): void { $loads[] = $name; };
     spl_autoload_register($loader);
     try {
         expect(fn() => ValueType::expect('Unused %s', $class . '::run'))
-            ->toThrow(InvalidArgumentException::class, 'At least one expected type is required.');
+            ->toThrow(ArgumentCountError::class);
         expect(fn() => ValueType::expect('Unused %s', 42, ...[]))
-            ->toThrow(InvalidArgumentException::class, 'At least one expected type is required.');
+            ->toThrow(ArgumentCountError::class);
+        expect(fn() => ValueType::expect(message: '', value: $class . '::run', other: ValueType::Callable))
+            ->toThrow(ArgumentCountError::class);
         expect($loads)->toBe([]);
     } finally {
         spl_autoload_unregister($loader);
@@ -375,6 +385,8 @@ test('expect accepts unpacked type arguments and named parameters', function ():
         ->and(ValueType::expect('Received %s.', 'strlen', ValueType::Array, ...[ValueType::String, ValueType::Callable]))
         ->toBe(ValueType::Callable)
         ->and(ValueType::expect(message: 'Received %s.', value: 42, expected: ValueType::Int))
+        ->toBe(ValueType::Int)
+        ->and(ValueType::expect(message: '', value: 42, expected: ValueType::Float, other: ValueType::Int))
         ->toBe(ValueType::Int);
 
     expect(fn() => ValueType::expect('Received %s.', false, ...$types))
@@ -390,15 +402,19 @@ test('expect rejects invalid argument types using the native signature', functio
     expect(fn() => ValueType::expect('Message', 42, [ValueType::Int]))->toThrow(TypeError::class);
 });
 
-test('expect has a required message and value followed by typed variadic cases', function (): void {
+test('expect has three required parameters followed by typed variadic cases', function (): void {
     $method = new ReflectionMethod(ValueType::class, 'expect');
-    [$message, $value, $expected] = $method->getParameters();
-    expect($method->getNumberOfRequiredParameters())->toBe(2)
+    [$message, $value, $expected, $other] = $method->getParameters();
+    expect($method->getNumberOfParameters())->toBe(4)
+        ->and($method->getNumberOfRequiredParameters())->toBe(3)
         ->and($message->getName())->toBe('message')
         ->and((string) $message->getType())->toBe('string')
         ->and($value->getName())->toBe('value')
         ->and((string) $value->getType())->toBe('mixed')
         ->and($expected->getName())->toBe('expected')
-        ->and($expected->isVariadic())->toBeTrue()
-        ->and((string) $expected->getType())->toBeIn(['self', ValueType::class]);
+        ->and($expected->isVariadic())->toBeFalse()
+        ->and((string) $expected->getType())->toBeIn(['self', ValueType::class])
+        ->and($other->getName())->toBe('other')
+        ->and($other->isVariadic())->toBeTrue()
+        ->and((string) $other->getType())->toBeIn(['self', ValueType::class]);
 });

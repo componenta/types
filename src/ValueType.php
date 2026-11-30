@@ -70,24 +70,34 @@ enum ValueType: string
      * Return the detected category if it matches any expected type.
      *
      * CallableFirst is used only when Callable is among the expected types.
-     * Each literal %s in the message is replaced with the actual category name.
+     * Each literal %s in a non-empty message is replaced with the actual category name.
+     * An empty message uses a diagnostic listing the expected and actual categories.
      *
-     * @throws InvalidArgumentException If no expected types are supplied or none matches.
+     * @throws InvalidArgumentException If none of the expected types matches.
      */
-    public static function expect(string $message, mixed $value, self ...$expected): self
-    {
-        if ($expected === []) {
-            throw new InvalidArgumentException('At least one expected type is required.');
-        }
+    public static function expect(
+        string $message,
+        mixed $value,
+        self $expected,
+        self ...$other,
+    ): self {
+        $types = [$expected, ...$other];
 
         // All haystack entries are cases of this enum; loose equality is equivalent.
-        $mode = \in_array(self::Callable, $expected, true) ? TypeMode::CallableFirst : TypeMode::Native; // @pest-mutate-ignore: TrueToFalse
+        $mode = \in_array(self::Callable, $types, true) ? TypeMode::CallableFirst : TypeMode::Native; // @pest-mutate-ignore: TrueToFalse
         $actual = self::of($value, $mode);
 
-        if (\in_array($actual, $expected, true)) { // @pest-mutate-ignore: TrueToFalse
+        if (\in_array($actual, $types, true)) { // @pest-mutate-ignore: TrueToFalse
             return $actual;
         }
 
-        throw new InvalidArgumentException(\str_replace('%s', $actual->value, $message));
+        throw new InvalidArgumentException($message === ''
+            ? \sprintf(
+                'Expected one of [%s], got %s.',
+                \implode(', ', \array_map(static fn(self $type): string => $type->value, $types)),
+                $actual->value,
+            )
+            : \str_replace('%s', $actual->value, $message),
+        );
     }
 }

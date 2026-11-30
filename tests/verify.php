@@ -102,7 +102,12 @@ try {
                 $success,
                 "Expected {$first->value}, got {$actual}.",
             );
-            ++$expectations;
+            checkExpectation(
+                static fn() => ValueType::expect('', $value, $first),
+                $success,
+                "Expected one of [{$first->value}], got {$actual}.",
+            );
+            $expectations += 2;
 
             foreach ($cases as $second) {
                 $actual = $first === ValueType::Callable || $second === ValueType::Callable ? $expected : $native;
@@ -117,7 +122,9 @@ try {
                     $success,
                     "Actual {$actual}.",
                 );
-                $expectations += 3;
+                checkExpectation(static fn() => ValueType::expect('', $value, $first, $second), $success, $failure);
+                checkExpectation(static fn() => ValueType::expect('', $value, ...[$first, $second]), $success, $failure);
+                $expectations += 5;
             }
         }
     }
