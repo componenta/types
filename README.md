@@ -1,12 +1,34 @@
 # Componenta Types
 
-Dependency-free runtime type predicates and assertions for PHP 8.5+. No value conversion and no PHPDoc type parser.
+Dependency-free runtime value type detection for PHP 8.5+, with optional type predicates and assertions. No value conversion and no PHPDoc type parser.
 
 ## Installation
 
 `composer require componenta/types`
 
-## Public API
+## Determine the actual type of a value
+
+```php
+use Componenta\Types\ValueType;
+
+ValueType::of(42);                     // ValueType::Int
+ValueType::of('strlen');               // ValueType::String
+ValueType::of(static fn() => null);    // ValueType::Object
+ValueType::nameOf(42);                 // 'int'
+ValueType::nameOf(new DateTime());      // 'object'
+ValueType::nameOf(new DateTime(), objectAsClass: true); // 'DateTime'
+```
+
+`ValueType::of(mixed $value): ValueType` identifies the engine's actual value category, without coercion. Its backed values are null, bool, int, float, string, array, object, resource, resource (closed), and unknown type (the defensive native fallback).
+
+`ValueType::nameOf(mixed $value, bool $objectAsClass = false): string` returns the canonical value type name, or the real class name for objects when explicitly requested. Anonymous class names are engine identifiers, not necessarily suitable for display. For diagnostic labels with resource subtypes or shortened anonymous class names, use PHP's native `get_debug_type()`.
+
+Detection does not check callability, invoke autoloaders, convert values, traverse iterables, or execute user code. A callable string remains a string, a callable array remains an array, and a closure or invokable object remains an object. Open and closed resources are distinct.
+
+## Optional type matching and assertions
+
+The actual type of a value and its membership in a type predicate are different concepts. Use the following API only when the expected type must be checked dynamically.
+
 
 | API | Responsibility |
 | --- | --- |
@@ -20,7 +42,7 @@ Dependency-free runtime type predicates and assertions for PHP 8.5+. No value co
 | `TypeContext` | Effective declaring class, optional called class and optional instance receiver. |
 | `ClassName` | Declaration existence, kind, canonical name, identity and strict inheritance. |
 
-### Semantics
+### Matching semantics
 
 - Exact means strict predicates: an integer is not a float, a numeric string is not an integer. StrictParameter also permits int for float; it does not convert the value, model weak scalar coercion, or guarantee that an arbitrary PHP invocation succeeds.
 - A value may match multiple independent predicates: a function-name string is both string and callable; callable arrays are arrays and callables; invokable objects remain objects.
