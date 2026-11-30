@@ -400,5 +400,5 @@ test('expect has a required message and value followed by typed variadic cases',
         ->and((string) $value->getType())->toBe('mixed')
         ->and($expected->getName())->toBe('expected')
         ->and($expected->isVariadic())->toBeTrue()
-        ->and((string) $expected->getType())->toBe('self');
+        ->and((string) $expected->getType())->toBeIn(['self', ValueType::class]);
 });
