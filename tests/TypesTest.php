@@ -175,8 +175,13 @@ test('assertions do not convert or expose value contents', function (): void {
     TypeAssert::notNull(false);
     expect(fn() => TypeAssert::matches('secret-token', T::Int))
         ->toThrow(TypeMismatchException::class, 'Expected int, got string.');
-    expect(fn() => TypeAssert::matches('secret-token', 'int'))
-        ->toThrow(TypeExceptionInterface::class);
+    try {
+        TypeAssert::matches('secret-token', 'int');
+        test()->fail('Expected TypeExceptionInterface.');
+    } catch (TypeExceptionInterface $error) {
+        expect($error)->toBeInstanceOf(TypeMismatchException::class)
+            ->and($error->getMessage())->toBe('Expected int, got string.');
+    }
     expect(fn() => TypeAssert::instanceOf(new OnlyB(), A::class))->toThrow(TypeMismatchException::class);
     expect(fn() => TypeAssert::notNull(null))->toThrow(TypeMismatchException::class);
     expect(fn() => TypeAssert::matches(null, '?int'))->toThrow(InvalidTypeException::class);
@@ -260,4 +265,52 @@ test('static context requires a called class rather than an interface', function
     $context = new TypeContext(new ReflectionClass(A::class), new ReflectionClass(Child::class));
     expect(M::matches(new Child(), 'static', context: $context))->toBeTrue()
         ->and(M::matches(new Base(), 'static', context: $context))->toBeFalse();
+});
+
+
+test('malformed aliases are not accepted as named type descriptors', function (): void {
+    class_alias(Base::class, 'TypesTest|MalformedAlias');
+    expect(class_exists('TypesTest|MalformedAlias', false))->toBeTrue();
+    expect(fn() => M::matches(new Base(), 'TypesTest|MalformedAlias'))->toThrow(InvalidTypeException::class);
+    $anonymous = new class {};
+    $malformedAlias = "Fake@anonymous\0TypesTest";
+    class_alias($anonymous::class, $malformedAlias);
+    expect(fn() => M::matches($anonymous, $malformedAlias))->toThrow(InvalidTypeException::class);
+    expect(M::matches($anonymous, $anonymous::class))->toBeTrue()
+        ->and(M::matches($anonymous, '\\' . $anonymous::class))->toBeTrue();
+});
+
+test('class name lookup can explicitly load each declaration kind', function (): void {
+    $aliases = [
+        'TypesAutoloadClass' => Base::class,
+        'TypesAutoloadInterface' => A::class,
+        'TypesAutoloadTrait' => Marker::class,
+        'TypesAutoloadEnum' => Kind::class,
+    ];
+    $loads = [];
+    $loader = static function (string $name) use ($aliases, &$loads): void {
+        $loads[] = $name;
+        if (isset($aliases[$name])) {
+            class_alias($aliases[$name], $name);
+        }
+    };
+    spl_autoload_register($loader);
+    try {
+        expect(ClassName::isClass('TypesAutoloadClass'))->toBeFalse()
+            ->and(ClassName::isInterface('TypesAutoloadInterface'))->toBeFalse()
+            ->and(ClassName::isTrait('TypesAutoloadTrait'))->toBeFalse()
+            ->and(ClassName::isEnum('TypesAutoloadEnum'))->toBeFalse()
+            ->and($loads)->toBe([]);
+        expect(ClassName::isClass('TypesAutoloadClass', true))->toBeTrue()
+            ->and(ClassName::isInterface('TypesAutoloadInterface', true))->toBeTrue()
+            ->and(ClassName::isTrait('TypesAutoloadTrait', true))->toBeTrue()
+            ->and(ClassName::isEnum('TypesAutoloadEnum', true))->toBeTrue()
+            ->and($loads)->toBe(array_keys($aliases));
+        expect(ClassName::canonical('TypesAutoloadClass'))->toBe(Base::class)
+            ->and(ClassName::canonical('TypesAutoloadInterface'))->toBe(A::class)
+            ->and(ClassName::canonical('TypesAutoloadTrait'))->toBe(Marker::class)
+            ->and(ClassName::canonical('TypesAutoloadEnum'))->toBe(Kind::class);
+    } finally {
+        spl_autoload_unregister($loader);
+    }
 });

@@ -6,6 +6,7 @@ namespace Componenta\Types;
 
 use Closure;
 use Componenta\Types\Exception\InvalidTypeException;
+use ReflectionClass;
 use ReflectionIntersectionType;
 use ReflectionNamedType;
 use ReflectionType;
@@ -128,8 +129,11 @@ final class TypeMatcher
             $unqualified = str_starts_with($name, '\\') ? substr($name, 1) : $name;
             foreach (explode('\\', $unqualified) as $segment) {
                 if (preg_match('~\A[a-zA-Z_\x80-\xff][a-zA-Z_0-9\x80-\xff]*\z~D', $segment) !== 1) {
-                    if (class_exists($name, false)) {
-                        break;
+                    if (str_contains($unqualified, "@anonymous\0") && class_exists($name, false)) {
+                        $reflection = new ReflectionClass($name);
+                        if ($reflection->isAnonymous() && strcasecmp($unqualified, $reflection->getName()) === 0) {
+                            break;
+                        }
                     }
                     throw new InvalidTypeException('Expected a single named type.');
                 }
