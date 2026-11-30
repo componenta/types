@@ -252,3 +252,12 @@ test('unmatched union with callable checks the callable alternative', function (
         ->and(M::matches('MissingCallableForTypesTest', $type))->toBeFalse()
         ->and(M::matches(null, $type))->toBeFalse();
 });
+
+
+test('static context requires a called class rather than an interface', function (): void {
+    expect(fn() => new TypeContext(new ReflectionClass(A::class), new ReflectionClass(A::class)))
+        ->toThrow(InvalidTypeException::class);
+    $context = new TypeContext(new ReflectionClass(A::class), new ReflectionClass(Child::class));
+    expect(M::matches(new Child(), 'static', context: $context))->toBeTrue()
+        ->and(M::matches(new Base(), 'static', context: $context))->toBeFalse();
+});

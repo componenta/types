@@ -14,6 +14,9 @@ use ReflectionUnionType;
 /** Pure predicates except for callable lookup and any user autoloaders it invokes. */
 final class TypeMatcher
 {
+    /** @var (Closure(mixed): bool)|null */
+    private static ?Closure $globalCheck = null;
+
     private function __construct() {}
 
     /**
@@ -171,10 +174,9 @@ final class TypeMatcher
         if ($scope === null) {
             // A single global checker avoids repeated binding and accidental access
             // to TypeMatcher's private methods. No user scope is cached.
-            static $globalCheck = null;
-            $globalCheck ??= Closure::bind(static fn(mixed $candidate): bool => is_callable($candidate), null, null);
+            self::$globalCheck ??= Closure::bind(static fn(mixed $candidate): bool => is_callable($candidate), null, null);
 
-            return $globalCheck($value);
+            return (self::$globalCheck)($value);
         }
 
         // TypeContext snapshots a loaded, user-defined scope; binding cannot fail.

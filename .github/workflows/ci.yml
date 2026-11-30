@@ -6,16 +6,22 @@ jobs:
   quality:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.5'
           coverage: xdebug
           tools: composer:v2
       - run: composer validate --strict
-      - run: composer install --prefer-dist --no-interaction
-      - run: composer test:standalone
-      - run: composer analyse
-      - run: composer coverage
-      - run: composer mutate
-      - run: composer bench
+      - id: install
+        run: composer install --prefer-dist --no-interaction
+      - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: composer test:standalone
+      - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: composer analyse
+      - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: composer coverage
+      - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: composer mutate
+      - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: composer bench

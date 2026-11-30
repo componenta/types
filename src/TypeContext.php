@@ -38,6 +38,7 @@ final readonly class TypeContext
             throw new InvalidTypeException('Use the effective consuming class as the declaring scope of a trait.');
         }
         if ($calledClass !== null && ($calledClass->isTrait()
+            || $calledClass->isInterface()
             || !is_a($calledClass->getName(), $declaringClass->getName(), true))) {
             throw new InvalidTypeException('Called class must be compatible with the declaring class.');
         }
