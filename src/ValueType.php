@@ -69,26 +69,33 @@ enum ValueType: string
     /**
      * Return the detected category if it matches any expected type.
      *
+     * CallableFirst is used only when Callable is among the expected types.
+     *
      * @param self|non-empty-list<self> $expected
+     * @param string|null $message Custom mismatch message; every literal %s is replaced with the actual category name.
      * @throws InvalidArgumentException If the expected list is invalid or no type matches.
      */
     public static function expect(
         mixed $value,
         self|array $expected,
-        TypeMode $mode = TypeMode::CallableFirst,
+        ?string $message = null,
     ): self {
         $types = $expected instanceof self ? [$expected] : self::validateExpected($expected);
+        $mode = in_array(self::Callable, $types, true) ? TypeMode::CallableFirst : TypeMode::Native;
         $actual = self::of($value, $mode);
 
         if (in_array($actual, $types, true)) {
             return $actual;
         }
 
-        throw new InvalidArgumentException(sprintf(
-            'Expected one of [%s], got %s.',
-            implode(', ', array_map(static fn(self $type): string => $type->value, $types)),
-            $actual->value,
-        ));
+        throw new InvalidArgumentException($message === null
+            ? sprintf(
+                'Expected one of [%s], got %s.',
+                implode(', ', array_map(static fn(self $type): string => $type->value, $types)),
+                $actual->value,
+            )
+            : str_replace('%s', $actual->value, $message),
+        );
     }
 
     /**

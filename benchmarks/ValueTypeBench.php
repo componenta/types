@@ -55,6 +55,13 @@ final class ValueTypeBench
         }
     }
 
+    public function benchExpectCallable(): void
+    {
+        if (ValueType::expect('strlen', [ValueType::String, ValueType::Callable]) !== ValueType::Callable) {
+            throw new \LogicException('Unexpected callable type.');
+        }
+    }
+
     public function benchName(): void
     {
         if (ValueType::nameOf($this->value) !== 'int') {

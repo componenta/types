@@ -227,7 +227,7 @@ test('native mode never resolves callable names or triggers autoload', function 
             ->and(ValueType::nameOf([$class, 'run'], TypeMode::Native))->toBe('array')
             ->and(ValueType::nameOf($object, TypeMode::Native))->toBe($object::class)
             ->and(ValueType::nameOf($object))->toBe($object::class)
-            ->and(ValueType::expect([$class, 'run'], ValueType::Array, TypeMode::Native))->toBe(ValueType::Array);
+            ->and(ValueType::expect([$class, 'run'], ValueType::Array))->toBe(ValueType::Array);
     } finally {
         spl_autoload_unregister($loader);
     }
@@ -241,23 +241,26 @@ test('expect returns the actual matched category for a single type or list', fun
         ->and(ValueType::expect(null, [ValueType::Null]))->toBe(ValueType::Null)
         ->and(ValueType::expect(false, [ValueType::Bool, ValueType::Bool]))->toBe(ValueType::Bool)
         ->and(ValueType::expect('strlen', ValueType::Callable))->toBe(ValueType::Callable)
-        ->and(ValueType::expect('strlen', ValueType::String, TypeMode::Native))->toBe(ValueType::String)
+        ->and(ValueType::expect('strlen', ValueType::String))->toBe(ValueType::String)
         ->and(ValueType::expect($closure, [ValueType::Object, ValueType::Callable]))->toBe(ValueType::Callable)
-        ->and(ValueType::expect($closure, [ValueType::Object, ValueType::Callable], TypeMode::Native))->toBe(ValueType::Object);
+        ->and(ValueType::expect($closure, [ValueType::Callable, ValueType::Object]))->toBe(ValueType::Callable)
+        ->and(ValueType::expect($closure, ValueType::Object))->toBe(ValueType::Object)
+        ->and(ValueType::expect($closure, [ValueType::String, ValueType::Object]))->toBe(ValueType::Object);
 });
 
 test('expect reports a mismatch without exposing the inspected value', function (): void {
     $secret = 'secret-token-do-not-log';
     $cases = [
-        [$secret, ValueType::Int, TypeMode::CallableFirst, 'Expected one of [int], got string.'],
-        [42, [ValueType::Float, ValueType::String], TypeMode::Native, 'Expected one of [float, string], got int.'],
-        ['strlen', ValueType::String, TypeMode::CallableFirst, 'Expected one of [string], got callable.'],
-        ['strlen', ValueType::Callable, TypeMode::Native, 'Expected one of [callable], got string.'],
-        [static fn() => null, ValueType::Object, TypeMode::CallableFirst, 'Expected one of [object], got callable.'],
+        [$secret, ValueType::Int, 'Expected one of [int], got string.'],
+        [42, [ValueType::Float, ValueType::String], 'Expected one of [float, string], got int.'],
+        ['strlen', ValueType::Array, 'Expected one of [array], got string.'],
+        [$secret, ValueType::Callable, 'Expected one of [callable], got string.'],
+        [static fn() => null, ValueType::String, 'Expected one of [string], got object.'],
+        [42, [ValueType::Callable, ValueType::String], 'Expected one of [callable, string], got int.'],
     ];
-    foreach ($cases as [$value, $expected, $mode, $message]) {
+    foreach ($cases as [$value, $expected, $message]) {
         try {
-            ValueType::expect($value, $expected, $mode);
+            ValueType::expect($value, $expected);
             test()->fail('Expected InvalidArgumentException.');
         } catch (InvalidArgumentException $error) {
             expect($error::class)->toBe(InvalidArgumentException::class)
@@ -273,11 +276,11 @@ test('expect rejects invalid lists before inspecting even potentially callable v
     $loader = static function (string $name) use (&$loads): void { $loads[] = $name; };
     spl_autoload_register($loader);
     try {
-        foreach ([[], [1 => ValueType::String], ['type' => ValueType::String], [0 => ValueType::String, 2 => ValueType::Array]] as $list) {
+        foreach ([[], [1 => ValueType::Callable], ['type' => ValueType::Callable], [0 => ValueType::Callable, 2 => ValueType::Array]] as $list) {
             expect(fn() => ValueType::expect($class . '::run', $list))
                 ->toThrow(InvalidArgumentException::class, 'Expected types must be a non-empty list of ValueType cases.');
         }
-        foreach ([['string'], [null], [new stdClass()], [TypeMode::Native], [[ValueType::String]], [ValueType::String, 'int']] as $list) {
+        foreach ([['string'], [null], [new stdClass()], [TypeMode::Native], [[ValueType::String]], [ValueType::Callable, 'int']] as $list) {
             expect(fn() => ValueType::expect($class . '::run', $list))
                 ->toThrow(InvalidArgumentException::class, 'Each expected type must be a ValueType case.');
         }
@@ -293,7 +296,7 @@ test('expect rejects invalid lists before inspecting even potentially callable v
 test('expect detects once and snapshots referenced list entries before autoload', function (): void {
     $name = 'ComponentaTypesExpectMissing';
     $expected = ValueType::String;
-    $list = [&$expected, ValueType::Int];
+    $list = [&$expected, ValueType::Callable];
     $loads = [];
     $loader = static function (string $class) use (&$expected, &$loads): void {
         $loads[] = $class;
@@ -306,10 +309,77 @@ test('expect detects once and snapshots referenced list entries before autoload'
             ->and($expected)->toBe(ValueType::Object);
 
         $loads = [];
-        expect(fn() => ValueType::expect($name . '::run', ValueType::Int))
-            ->toThrow(InvalidArgumentException::class, 'Expected one of [int], got string.');
+        expect(fn() => ValueType::expect($name . '::run', ValueType::Callable))
+            ->toThrow(InvalidArgumentException::class, 'Expected one of [callable], got string.');
         expect($loads)->toBe([$name]);
     } finally {
         spl_autoload_unregister($loader);
     }
+});
+
+
+test('expect infers callable precedence exclusively from the expected types', function (): void {
+    $closure = static fn() => null;
+    $invokable = new class {
+        public function __invoke(): never { throw new RuntimeException('Candidate invoked.'); }
+    };
+    $pair = [DateTime::class, 'createFromFormat'];
+    foreach ([
+        ['strlen', ValueType::String],
+        [$pair, ValueType::Array],
+        [$closure, ValueType::Object],
+        [$invokable, ValueType::Object],
+    ] as [$value, $native]) {
+        expect(ValueType::expect($value, $native))->toBe($native)
+            ->and(ValueType::expect($value, [$native, ValueType::Int]))->toBe($native)
+            ->and(ValueType::expect($value, ValueType::Callable))->toBe(ValueType::Callable)
+            ->and(ValueType::expect($value, [$native, ValueType::Callable]))->toBe(ValueType::Callable)
+            ->and(ValueType::expect($value, [ValueType::Callable, $native]))->toBe(ValueType::Callable);
+    }
+
+    expect(ValueType::expect('not_a_known_function_123', [ValueType::Callable, ValueType::String]))->toBe(ValueType::String)
+        ->and(ValueType::expect([], [ValueType::Callable, ValueType::Array]))->toBe(ValueType::Array)
+        ->and(ValueType::expect(new stdClass(), [ValueType::Callable, ValueType::Object]))->toBe(ValueType::Object);
+});
+
+test('expect skips callable lookup unless it is among the expected types', function (): void {
+    $class = 'ComponentaTypesExpectWithoutCallable';
+    $loads = [];
+    $loader = static function (string $name) use (&$loads): void { $loads[] = $name; };
+    spl_autoload_register($loader);
+    try {
+        expect(ValueType::expect($class . '::run', ValueType::String))->toBe(ValueType::String)
+            ->and(ValueType::expect([$class, 'run'], [ValueType::Int, ValueType::Array]))->toBe(ValueType::Array);
+        expect(fn() => ValueType::expect($class . '::run', ValueType::Int))
+            ->toThrow(InvalidArgumentException::class, 'Expected one of [int], got string.');
+        expect($loads)->toBe([]);
+        expect(ValueType::expect($class . '::run', [ValueType::Callable, ValueType::String]))->toBe(ValueType::String)
+            ->and($loads)->toBe([$class]);
+    } finally {
+        spl_autoload_unregister($loader);
+    }
+});
+
+test('expect supports literal mismatch message templates without evaluating arbitrary formats', function (): void {
+    $cases = [
+        [42, ValueType::String, 'Expected a string, got %s.', 'Expected a string, got int.'],
+        [42, [ValueType::Float, ValueType::String], 'Invalid type: %s (%s).', 'Invalid type: int (int).'],
+        [static fn() => null, ValueType::Int, 'Received %s.', 'Received object.'],
+        [42, ValueType::Callable, 'Callback required; got %s.', 'Callback required; got int.'],
+        ['secret-token', ValueType::Int, 'Invalid argument.', 'Invalid argument.'],
+        [false, ValueType::String, '', ''],
+        [42, ValueType::String, '100% invalid: %s; %d remains literal.', '100% invalid: int; %d remains literal.'],
+    ];
+    foreach ($cases as [$value, $expected, $message, $formatted]) {
+        try {
+            ValueType::expect($value, $expected, message: $message);
+            test()->fail('Expected InvalidArgumentException.');
+        } catch (InvalidArgumentException $error) {
+            expect($error->getMessage())->toBe($formatted);
+        }
+    }
+
+    expect(ValueType::expect(42, ValueType::Int, 'Unused %s'))->toBe(ValueType::Int);
+    expect(fn() => ValueType::expect(42, [], 'Unused %s'))
+        ->toThrow(InvalidArgumentException::class, 'Expected types must be a non-empty list of ValueType cases.');
 });
