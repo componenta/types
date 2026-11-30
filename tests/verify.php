@@ -55,6 +55,14 @@ function checkExpectation(callable $operation, ?string $success, string $failure
 $checks = 0;
 $expectations = 0;
 $cases = ValueType::cases();
+// Verify the finite enum domain behind the two targeted equivalent-mutant exclusions.
+foreach ($cases as $first) {
+    foreach ($cases as $second) {
+        if (($first === $second) !== ($first == $second)) {
+            throw new RuntimeException('Unexpected enum equality semantics.');
+        }
+    }
+}
 try {
     foreach ($values as $value) {
         // Use the independent native diagnostic API for scalar and closed-resource

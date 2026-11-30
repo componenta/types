@@ -73,6 +73,6 @@ Callable detection uses native `is_callable()` and can trigger class autoloading
 
 Run `composer install`, then `composer test`, `composer analyse`, `composer coverage`, `composer mutate`, and `composer bench`. Coverage and mutation testing require a coverage driver. `php tests/verify.php` provides a dependency-free comparison with native PHP type reporting, exhaustive ordered pairs of expected categories, literal and templated mismatch messages, and protection against namespace-local function shadowing.
 
-The CI quality gates require 100% line coverage and at least 90% mutation score. No source lines are excluded from coverage.
+The CI quality gates require 100% line coverage and at least 90% mutation score. No source lines are excluded from coverage. Only the two equivalent TrueToFalse mutations of the strict in_array() flags in expect() are excluded: the variadic parameter admits only cases of the same enum, for which strict and loose equality have identical results. Other mutations on these lines remain enabled.
 
 MIT.

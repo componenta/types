@@ -80,10 +80,11 @@ enum ValueType: string
             throw new InvalidArgumentException('At least one expected type is required.');
         }
 
-        $mode = \in_array(self::Callable, $expected, true) ? TypeMode::CallableFirst : TypeMode::Native;
+        // All haystack entries are cases of this enum; loose equality is equivalent.
+        $mode = \in_array(self::Callable, $expected, true) ? TypeMode::CallableFirst : TypeMode::Native; // @pest-mutate-ignore: TrueToFalse
         $actual = self::of($value, $mode);
 
-        if (\in_array($actual, $expected, true)) {
+        if (\in_array($actual, $expected, true)) { // @pest-mutate-ignore: TrueToFalse
             return $actual;
         }
 
