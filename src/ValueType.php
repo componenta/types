@@ -5,9 +5,7 @@ declare(strict_types=1);
 namespace Componenta\Types;
 
 /**
- * The mutually exclusive runtime categories returned by PHP's native gettype().
- *
- * Describes what a value actually is, not what it can be used as.
+ * Runtime categories, with callable taking precedence over the underlying type.
  */
 enum ValueType: string
 {
@@ -18,13 +16,27 @@ enum ValueType: string
     case String = 'string';
     case Array = 'array';
     case Object = 'object';
+    case Callable = 'callable';
     case Resource = 'resource';
     case ClosedResource = 'resource (closed)';
     case Unknown = 'unknown type';
 
-    /** Determine the actual runtime type without inspecting the value's behavior. */
+    /** Determine the runtime category; publicly callable values take precedence. */
     public static function of(mixed $value): self
     {
+        // Use global scope rather than granting access to the enum's class scope.
+        // Binding to null is guaranteed to succeed and initialized only once.
+        /** @var \Closure(mixed): bool $isCallable */
+        static $isCallable = \Closure::bind(
+            static fn(mixed $candidate): bool => is_callable($candidate),
+            null,
+            null,
+        );
+
+        if ($isCallable($value)) {
+            return self::Callable;
+        }
+
         $native = gettype($value);
 
         return match ($native) {

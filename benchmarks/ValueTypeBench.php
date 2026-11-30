@@ -40,6 +40,20 @@ final class ValueTypeBench
         }
     }
 
+    public function benchCallableString(): void
+    {
+        if (ValueType::of('strlen') !== ValueType::Callable) {
+            throw new \LogicException('Unexpected callable type.');
+        }
+    }
+
+    public function benchCallableArray(): void
+    {
+        if (ValueType::of([\DateTime::class, 'createFromFormat']) !== ValueType::Callable) {
+            throw new \LogicException('Unexpected callable type.');
+        }
+    }
+
     public function benchObjectClass(): void
     {
         if (ValueType::nameOf($this->object) !== \stdClass::class) {

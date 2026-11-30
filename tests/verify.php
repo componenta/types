@@ -29,6 +29,7 @@ try {
         // Use the independent native diagnostic API for scalar and closed-resource
         // labels; normalize object and open-resource diagnostics to their categories.
         $expected = match (true) {
+            is_callable($value) => 'callable',
             is_object($value) => 'object',
             is_resource($value) => 'resource',
             default => get_debug_type($value),

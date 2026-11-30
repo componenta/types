@@ -23,15 +23,15 @@ test('actual runtime types are mutually exclusive and canonical', function (): v
         [-INF, ValueType::Float, 'float'],
         ['', ValueType::String, 'string'],
         ['42', ValueType::String, 'string'],
-        ['strlen', ValueType::String, 'string'],
+        ['strlen', ValueType::Callable, 'callable'],
         ["\0\xff", ValueType::String, 'string'],
         [[], ValueType::Array, 'array'],
-        [[DateTime::class, 'createFromFormat'], ValueType::Array, 'array'],
+        [[DateTime::class, 'createFromFormat'], ValueType::Callable, 'callable'],
         [new stdClass(), ValueType::Object, 'object'],
         [new DateTime(), ValueType::Object, 'object'],
         [new ArrayIterator([]), ValueType::Object, 'object'],
         [$anonymous, ValueType::Object, 'object'],
-        [static fn() => null, ValueType::Object, 'object'],
+        [static fn() => null, ValueType::Callable, 'callable'],
         [$stream, ValueType::Resource, 'resource'],
         [$closed, ValueType::ClosedResource, 'resource (closed)'],
     ];
@@ -55,15 +55,12 @@ test('class names identify the actual object declaration', function (): void {
     class_alias(stdClass::class, $alias);
     $objects = [new $alias(), new DateTimeImmutable(), $anonymous, ValueTypeFixture::One, static fn() => null];
     foreach ($objects as $object) {
-        expect(ValueType::of($object))->toBe(ValueType::Object)
+        expect(ValueType::of($object))->toBe($object instanceof Closure ? ValueType::Callable : ValueType::Object)
             ->and(ValueType::nameOf($object))->toBe(get_class($object));
     }
 });
 
-test('type detection never autoloads or invokes user code', function (): void {
-    $loader = static function (string $class): never {
-        throw new RuntimeException('Unexpected autoload: ' . $class);
-    };
+test('callable detection does not invoke candidates or traverse objects', function (): void {
     $object = new class implements IteratorAggregate {
         public function __invoke(): never { throw new RuntimeException('Unexpected invocation.'); }
         public function __toString(): string { throw new RuntimeException('Unexpected conversion.'); }
@@ -75,14 +72,69 @@ test('type detection never autoloads or invokes user code', function (): void {
         yield;
     })();
 
+    expect(ValueType::of([$object, 'missing']))->toBe(ValueType::Callable)
+        ->and(ValueType::of($object))->toBe(ValueType::Callable)
+        ->and(ValueType::nameOf($object))->toBe($object::class)
+        ->and(ValueType::of($generator))->toBe(ValueType::Object)
+        ->and(ValueType::of(static fn() => throw new RuntimeException('Unexpected closure invocation.')))
+        ->toBe(ValueType::Callable);
+});
+
+test('callable detection follows public native PHP visibility', function (): void {
+    $fixture = new class {
+        public function run(): void {}
+        private function hidden(): void {}
+        protected function protectedMethod(): void {}
+        public static function staticRun(): void {}
+        private static function staticHidden(): void {}
+    };
+    $values = [
+        [$fixture, 'run'], [$fixture, 'hidden'], [$fixture, 'protectedMethod'],
+        [$fixture::class, 'staticRun'], [$fixture::class, 'staticHidden'],
+        $fixture::class . '::staticRun', $fixture::class . '::run',
+        'strlen', 'STRLEN', 'missing_value_type_function', 'self::of', 'static::of',
+        ['self', 'of'], ['static', 'nameOf'], ['parent', 'of'],
+        [], ['strlen'], ['strlen', 'extra'], [null, 'run'],
+        [ValueType::class, 'of'], ValueType::class . '::nameOf',
+    ];
+    foreach ($values as $value) {
+        $callable = is_callable($value);
+        $expected = $callable ? ValueType::Callable : (is_array($value) ? ValueType::Array : ValueType::String);
+        expect(ValueType::of($value))->toBe($expected)
+            ->and(ValueType::nameOf($value))->toBe($expected->value);
+    }
+});
+
+test('class autoload is permitted when checking callable values', function (): void {
+    $class = 'ComponentaValueTypeLazyCallable';
+    $missing = 'ComponentaValueTypeMissingCallable';
+    $failure = 'ComponentaValueTypeFailingCallable';
+    $loads = [];
+    $error = new RuntimeException('Autoload failure.');
+    $loader = static function (string $name) use ($class, $failure, $error, &$loads): void {
+        $loads[] = $name;
+        if ($name === $class) {
+            class_alias(DateTime::class, $class);
+        }
+        if ($name === $failure) {
+            throw $error;
+        }
+    };
     spl_autoload_register($loader);
     try {
-        expect(ValueType::of('MissingValueTypeClass::run'))->toBe(ValueType::String)
-            ->and(ValueType::of(['MissingValueTypeClass', 'run']))->toBe(ValueType::Array)
-            ->and(ValueType::of([$object, 'missing']))->toBe(ValueType::Array)
-            ->and(ValueType::of($object))->toBe(ValueType::Object)
-            ->and(ValueType::nameOf($object))->toBe($object::class)
-            ->and(ValueType::of($generator))->toBe(ValueType::Object);
+        expect(ValueType::of($class))->toBe(ValueType::String)
+            ->and($loads)->toBe([])
+            ->and(ValueType::of($class . '::createFromFormat'))->toBe(ValueType::Callable)
+            ->and($loads)->toBe([$class])
+            ->and(ValueType::of([$class, 'createFromFormat']))->toBe(ValueType::Callable)
+            ->and(ValueType::of($missing . '::run'))->toBe(ValueType::String)
+            ->and($loads)->toBe([$class, $missing]);
+        try {
+            ValueType::of($failure . '::run');
+            test()->fail('Expected autoload failure.');
+        } catch (RuntimeException $caught) {
+            expect($caught)->toBe($error);
+        }
     } finally {
         spl_autoload_unregister($loader);
     }
@@ -115,7 +167,7 @@ test('recursive arrays and references are classified without traversal', functio
 
 test('native enum cases and canonical names remain stable', function (): void {
     expect(array_map(static fn(ValueType $type): string => $type->value, ValueType::cases()))
-        ->toBe(['null', 'bool', 'int', 'float', 'string', 'array', 'object', 'resource', 'resource (closed)', 'unknown type']);
+        ->toBe(['null', 'bool', 'int', 'float', 'string', 'array', 'object', 'callable', 'resource', 'resource (closed)', 'unknown type']);
 });
 
 
