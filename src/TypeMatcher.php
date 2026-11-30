@@ -57,7 +57,7 @@ final class TypeMatcher
         }
 
         if ($type instanceof ReflectionIntersectionType) {
-            return self::matchesAll($value, $type->getTypes(), $mode, $context);
+            return self::matchesAll($value, array_values($type->getTypes()), $mode, $context);
         }
 
         throw new InvalidTypeException('Unsupported reflection type: ' . $type::class);
@@ -167,11 +167,19 @@ final class TypeMatcher
             return true;
         }
 
-        $declaringClass = $context?->declaringClass;
-        // Match public/global visibility when no effective userland scope exists.
-        $scope = $declaringClass?->isUserDefined() === true ? $declaringClass->getName() : null;
+        $scope = $context?->callableScope;
+        if ($scope === null) {
+            // A single global checker avoids repeated binding and accidental access
+            // to TypeMatcher's private methods. No user scope is cached.
+            static $globalCheck = null;
+            $globalCheck ??= Closure::bind(static fn(mixed $candidate): bool => is_callable($candidate), null, null);
+
+            return $globalCheck($value);
+        }
+
+        // TypeContext snapshots a loaded, user-defined scope; binding cannot fail.
         $check = Closure::bind(static fn(mixed $candidate): bool => is_callable($candidate), null, $scope);
 
-        return $check !== null && $check($value);
+        return $check($value);
     }
 }

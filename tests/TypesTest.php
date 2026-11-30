@@ -209,3 +209,46 @@ test('strict parameter mode agrees with PHP for representative native declaratio
         }
     }
 });
+
+
+test('reflection scope is snapshotted and traits must use the consuming class', function (): void {
+    $declaring = new ReflectionClass(Child::class);
+    $called = new ReflectionClass(Child::class);
+    $context = new TypeContext($declaring, $called);
+    $declaring->__construct(DateTime::class);
+    $called->__construct(OnlyB::class);
+    expect($context->declaringClass)->toBe(Child::class)
+        ->and($context->calledClass)->toBe(Child::class)
+        ->and($context->callableScope)->toBe(Child::class)
+        ->and($context->resolve('parent'))->toBe(Base::class)
+        ->and(M::matches(new Child(), 'static', context: $context))->toBeTrue();
+    expect(fn() => new TypeContext(new ReflectionClass(Marker::class)))->toThrow(InvalidTypeException::class);
+    $invalidReflection = new class(Base::class) extends ReflectionClass {
+        public function getName(): string { return 'MissingScopeForTypeContext'; }
+    };
+    expect(fn() => new TypeContext($invalidReflection))->toThrow(InvalidTypeException::class);
+});
+
+test('unsupported reflection types are rejected', function (): void {
+    $type = new class extends ReflectionType {
+        public function allowsNull(): bool { return false; }
+        public function __toString(): string { return 'unsupported'; }
+    };
+    expect(fn() => M::matches(null, $type))->toThrow(InvalidTypeException::class);
+});
+
+test('global callable checks cannot see matcher internals or leak a prior scope', function (): void {
+    $scope = new TypeContext(new ReflectionClass(Base::class));
+    expect(M::matches([M::class, 'named'], T::Callable))->toBeFalse()
+        ->and(M::matches([Base::class, 'hidden'], T::Callable, context: $scope))->toBeTrue()
+        ->and(M::matches([Base::class, 'hidden'], T::Callable))->toBeFalse()
+        ->and(M::matches([Base::class, 'visible'], T::Callable))->toBeTrue();
+});
+
+test('unmatched union with callable checks the callable alternative', function (): void {
+    $type = (new ReflectionFunction(static function (int|callable $v): void {}))->getParameters()[0]->getType();
+    expect(M::matches('strlen', $type))->toBeTrue()
+        ->and(M::matches([Base::class, 'visible'], $type))->toBeTrue()
+        ->and(M::matches('MissingCallableForTypesTest', $type))->toBeFalse()
+        ->and(M::matches(null, $type))->toBeFalse();
+});
