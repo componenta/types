@@ -98,3 +98,24 @@ test('resource classification follows changes to the live handle', function (): 
     expect(ValueType::of($resource))->toBe(ValueType::ClosedResource)
         ->and(ValueType::of($copy))->toBe(ValueType::ClosedResource);
 });
+
+
+test('recursive arrays and references are classified without traversal', function (): void {
+    $value = [];
+    $value['self'] = &$value;
+
+    expect(ValueType::of($value))->toBe(ValueType::Array)
+        ->and(ValueType::nameOf($value, true))->toBe('array');
+
+    $ref = &$value;
+    $value = 7;
+
+    expect(ValueType::of($ref))->toBe(ValueType::Int);
+    $ref = '7';
+    expect(ValueType::of($value))->toBe(ValueType::String);
+});
+
+test('native enum cases and canonical names remain stable', function (): void {
+    expect(array_map(static fn(ValueType $type): string => $type->value, ValueType::cases()))
+        ->toBe(['null', 'bool', 'int', 'float', 'string', 'array', 'object', 'resource', 'resource (closed)', 'unknown type']);
+});

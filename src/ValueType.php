@@ -7,8 +7,7 @@ namespace Componenta\Types;
 /**
  * The mutually exclusive runtime categories returned by PHP's native gettype().
  *
- * Unlike BuiltinType predicates, these describe what a value actually is,
- * not what it can be used as.
+ * Describes what a value actually is, not what it can be used as.
  */
 enum ValueType: string
 {

@@ -1,6 +1,6 @@
 {
     "name": "componenta/types",
-    "description": "Strict runtime type matching and assertions for PHP.",
+    "description": "Determine the actual runtime type and canonical type name of any PHP value.",
     "type": "library",
     "license": "MIT",
     "require": {
