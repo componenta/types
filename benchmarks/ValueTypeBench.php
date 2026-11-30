@@ -48,7 +48,7 @@ final class ValueTypeBench
         }
     }
 
-    public function benchExpectDefaultMessage(): void
+    public function benchExpectEmptyMessageSuccess(): void
     {
         if (ValueType::expect('', $this->value, ValueType::Int) !== ValueType::Int) {
             throw new \LogicException('Unexpected type.');
@@ -90,6 +90,36 @@ final class ValueTypeBench
         if (ValueType::expect('Unexpected %s.', 'strlen', ValueType::String, ValueType::Callable) !== ValueType::Callable) {
             throw new \LogicException('Unexpected callable type.');
         }
+    }
+
+    public function benchExpectDefaultMismatch(): void
+    {
+        try {
+            ValueType::expect('', $this->value, ValueType::String, ValueType::Array);
+        } catch (\InvalidArgumentException $error) {
+            if ($error->getMessage() === 'Expected one of [string, array], got int.') {
+                return;
+            }
+
+            throw $error;
+        }
+
+        throw new \LogicException('Expected mismatch.');
+    }
+
+    public function benchExpectCustomMismatch(): void
+    {
+        try {
+            ValueType::expect('Unexpected %s.', $this->value, ValueType::String, ValueType::Array);
+        } catch (\InvalidArgumentException $error) {
+            if ($error->getMessage() === 'Unexpected int.') {
+                return;
+            }
+
+            throw $error;
+        }
+
+        throw new \LogicException('Expected mismatch.');
     }
 
     public function benchName(): void

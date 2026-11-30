@@ -8,8 +8,32 @@ use Componenta\Types\ValueType;
 // The verifier runs in its own process. Deliberately shadow native function
 // names in the library namespace to ensure that classification uses PHP builtins.
 require_once __DIR__ . '/NativeFunctionShadows.php';
-require_once dirname(__DIR__) . '/src/TypeMode.php';
-require_once dirname(__DIR__) . '/src/ValueType.php';
+// Exercise a genuinely cold first call without Composer or preloaded enums.
+// Loading the package's own declarations is legitimate; Native must not
+// resolve the class name embedded in the inspected value.
+$loads = [];
+$loader = static function (string $class) use (&$loads): void {
+    $loads[] = $class;
+    match ($class) {
+        ValueType::class => require __DIR__ . '/../src/ValueType.php',
+        TypeMode::class => require __DIR__ . '/../src/TypeMode.php',
+        default => null,
+    };
+};
+spl_autoload_register($loader);
+try {
+    if (ValueType::expect('', 'ComponentaTypesColdUnknown::run', ValueType::String) !== ValueType::String
+        || $loads !== [ValueType::class, TypeMode::class]) {
+        throw new RuntimeException('Unexpected cold native classification or autoload.');
+    }
+
+    if (ValueType::expect('', 'ComponentaTypesColdUnknown::run', ValueType::String, ValueType::Callable) !== ValueType::String
+        || $loads !== [ValueType::class, TypeMode::class, 'ComponentaTypesColdUnknown']) {
+        throw new RuntimeException('Unexpected callable classification or autoload.');
+    }
+} finally {
+    spl_autoload_unregister($loader);
+}
 
 $stream = fopen('php://memory', 'r+');
 $closed = fopen('php://temp', 'r+');

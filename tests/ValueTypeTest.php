@@ -477,3 +477,108 @@ test('expect uses the current resource state even when expected types are unchan
     expect(fn() => ValueType::expect('', $resource, ValueType::Resource))
         ->toThrow(InvalidArgumentException::class, 'Expected one of [resource], got resource (closed).');
 });
+
+
+test('caller visibility never leaks into callable detection but an exported closure remains callable', function (): void {
+    $fixture = new class {
+        private function hidden(): never { throw new RuntimeException('Candidate invoked.'); }
+        protected static function hiddenStatic(): never { throw new RuntimeException('Candidate invoked.'); }
+
+        public function inspect(): array
+        {
+            $instancePair = [$this, 'hidden'];
+            $staticPair = [self::class, 'hiddenStatic'];
+            $closure = $this->hidden(...);
+            $staticClosure = self::hiddenStatic(...);
+
+            return [
+                is_callable($instancePair),
+                is_callable($staticPair),
+                ValueType::of($instancePair),
+                ValueType::of($staticPair),
+                ValueType::expect('', $instancePair, ValueType::Callable, ValueType::Array),
+                ValueType::expect('', $staticPair, ValueType::Callable, ValueType::Array),
+                ValueType::of($closure),
+                ValueType::of($staticClosure),
+                ValueType::nameOf($closure),
+                ValueType::of($closure, TypeMode::Native),
+            ];
+        }
+    };
+
+    expect($fixture->inspect())->toBe([
+        true, true,
+        ValueType::Array, ValueType::Array,
+        ValueType::Array, ValueType::Array,
+        ValueType::Callable, ValueType::Callable,
+        Closure::class, ValueType::Object,
+    ]);
+});
+
+abstract class ComponentaTypesAuditAbstract
+{
+    public static function concrete(): never { throw new RuntimeException('Candidate invoked.'); }
+    abstract public static function abstractMethod(): void;
+}
+
+interface ComponentaTypesAuditInterface
+{
+    public static function abstractMethod(): void;
+}
+
+final class ComponentaTypesAuditConcrete extends ComponentaTypesAuditAbstract implements ComponentaTypesAuditInterface
+{
+    public static function abstractMethod(): never { throw new RuntimeException('Candidate invoked.'); }
+    public function instanceMethod(): never { throw new RuntimeException('Candidate invoked.'); }
+}
+
+final class ComponentaTypesAuditMagic
+{
+    public static function __callStatic(string $name, array $arguments): never
+    {
+        throw new RuntimeException('Magic method invoked.');
+    }
+}
+
+test('abstract, magic, inherited and malformed callable representations follow native public semantics', function (): void {
+    $fixture = new ComponentaTypesAuditConcrete();
+    $values = [
+        [ComponentaTypesAuditAbstract::class . '::concrete', ValueType::Callable, ValueType::String],
+        [[ComponentaTypesAuditAbstract::class, 'abstractMethod'], ValueType::Array, ValueType::Array],
+        [[ComponentaTypesAuditInterface::class, 'abstractMethod'], ValueType::Array, ValueType::Array],
+        [[ComponentaTypesAuditConcrete::class, 'abstractMethod'], ValueType::Callable, ValueType::Array],
+        [[ComponentaTypesAuditConcrete::class, 'concrete'], ValueType::Callable, ValueType::Array],
+        [[ComponentaTypesAuditConcrete::class, 'instanceMethod'], ValueType::Array, ValueType::Array],
+        [[$fixture, 'instanceMethod'], ValueType::Callable, ValueType::Array],
+        [[1 => 'instanceMethod', 0 => $fixture], ValueType::Callable, ValueType::Array],
+        [[0 => $fixture, 2 => 'instanceMethod'], ValueType::Array, ValueType::Array],
+        [[$fixture, 'instanceMethod', null], ValueType::Array, ValueType::Array],
+        [[ComponentaTypesAuditMagic::class, 'unknown'], ValueType::Callable, ValueType::Array],
+        [ComponentaTypesAuditMagic::class . '::unknown', ValueType::Callable, ValueType::String],
+        ['\\' . strtolower(ComponentaTypesAuditConcrete::class) . '::CONCRETE', ValueType::Callable, ValueType::String],
+    ];
+
+    foreach ($values as [$value, $expected, $native]) {
+        expect(ValueType::of($value))->toBe($expected)
+            ->and(ValueType::of($value, TypeMode::Native))->toBe($native)
+            ->and(ValueType::nameOf($value))->toBe($expected->value)
+            ->and(ValueType::expect('', $value, $native, ValueType::Callable))->toBe($expected);
+    }
+});
+
+test('callable detection does not cache negative results across declarations', function (): void {
+    $name = 'componenta_types_audit_late_function';
+    expect(function_exists($name))->toBeFalse()
+        ->and(ValueType::of($name))->toBe(ValueType::String)
+        ->and(ValueType::expect('', $name, ValueType::Callable, ValueType::String))->toBe(ValueType::String);
+
+    function componenta_types_audit_late_function(): never
+    {
+        throw new RuntimeException('Candidate invoked.');
+    }
+
+    expect(ValueType::of($name))->toBe(ValueType::Callable)
+        ->and(ValueType::nameOf($name))->toBe('callable')
+        ->and(ValueType::expect('', $name, ValueType::String, ValueType::Callable))->toBe(ValueType::Callable)
+        ->and(ValueType::expect('', $name, ValueType::String))->toBe(ValueType::String);
+});
