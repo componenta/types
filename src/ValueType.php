@@ -81,20 +81,20 @@ enum ValueType: string
         self $expected,
         self ...$other,
     ): self {
-        $types = [$expected, ...$other];
-
         // All haystack entries are cases of this enum; loose equality is equivalent.
-        $mode = \in_array(self::Callable, $types, true) ? TypeMode::CallableFirst : TypeMode::Native; // @pest-mutate-ignore: TrueToFalse
+        $mode = $expected === self::Callable || \in_array(self::Callable, $other, true) // @pest-mutate-ignore: TrueToFalse
+            ? TypeMode::CallableFirst
+            : TypeMode::Native;
         $actual = self::of($value, $mode);
 
-        if (\in_array($actual, $types, true)) { // @pest-mutate-ignore: TrueToFalse
+        if ($actual === $expected || \in_array($actual, $other, true)) { // @pest-mutate-ignore: TrueToFalse
             return $actual;
         }
 
         throw new InvalidArgumentException($message === ''
             ? \sprintf(
                 'Expected one of [%s], got %s.',
-                \implode(', ', \array_map(static fn(self $type): string => $type->value, $types)),
+                \implode(', ', \array_map(static fn(self $type): string => $type->value, [$expected, ...$other])),
                 $actual->value,
             )
             : \str_replace('%s', $actual->value, $message),

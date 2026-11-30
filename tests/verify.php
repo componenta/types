@@ -54,6 +54,7 @@ function checkExpectation(callable $operation, ?string $success, string $failure
 
 $checks = 0;
 $expectations = 0;
+$subsetChecks = 0;
 $cases = ValueType::cases();
 // Verify the finite enum domain behind the two targeted equivalent-mutant exclusions.
 foreach ($cases as $first) {
@@ -63,6 +64,22 @@ foreach ($cases as $first) {
         }
     }
 }
+// Cover all non-empty subsets as well as ordered pairs: arbitrary arity,
+// all category combinations, and both matching and failing expectations.
+$subsets = [];
+for ($mask = 1, $limit = 1 << count($cases); $mask < $limit; ++$mask) {
+    $types = [];
+    $labels = [];
+    foreach ($cases as $index => $type) {
+        if (($mask & (1 << $index)) !== 0) {
+            $types[] = $type;
+            $labels[$type->value] = true;
+        }
+    }
+
+    $subsets[] = [$types, $labels, implode(', ', array_keys($labels))];
+}
+
 try {
     foreach ($values as $value) {
         // Use the independent native diagnostic API for scalar and closed-resource
@@ -127,9 +144,20 @@ try {
                 $expectations += 5;
             }
         }
+
+        foreach ($subsets as [$types, $labels, $description]) {
+            $actual = isset($labels['callable']) ? $expected : $native;
+            $success = isset($labels[$actual]) ? $actual : null;
+            checkExpectation(
+                static fn() => ValueType::expect('', $value, ...$types),
+                $success,
+                "Expected one of [{$description}], got {$actual}.",
+            );
+            ++$subsetChecks;
+        }
     }
 } finally {
     fclose($stream);
 }
 
-printf("OK: %d native value-type differential checks; %d exhaustive expectation checks\n", $checks, $expectations);
+printf("OK: %d native value-type differential checks; %d exhaustive expectation checks; %d subset checks\n", $checks, $expectations, $subsetChecks);

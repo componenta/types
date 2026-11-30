@@ -69,6 +69,22 @@ final class ValueTypeBench
         }
     }
 
+    public function benchExpectMany(): void
+    {
+        if (ValueType::expect(
+            '',
+            $this->value,
+            ValueType::String,
+            ValueType::Float,
+            ValueType::Array,
+            ValueType::Object,
+            ValueType::Null,
+            ValueType::Int,
+        ) !== ValueType::Int) {
+            throw new \LogicException('Unexpected type.');
+        }
+    }
+
     public function benchExpectCallable(): void
     {
         if (ValueType::expect('Unexpected %s.', 'strlen', ValueType::String, ValueType::Callable) !== ValueType::Callable) {

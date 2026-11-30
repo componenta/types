@@ -418,3 +418,62 @@ test('expect has three required parameters followed by typed variadic cases', fu
         ->and($other->isVariadic())->toBeTrue()
         ->and((string) $other->getType())->toBeIn(['self', ValueType::class]);
 });
+
+
+test('expect accepts named variadic cases and preserves their supplied order in diagnostics', function (): void {
+    expect(ValueType::expect(message: '', value: 'strlen', expected: ValueType::String, callback: ValueType::Callable))
+        ->toBe(ValueType::Callable);
+    expect(ValueType::expect('', 42, ValueType::Float, ...['numeric' => ValueType::Int, 'fallback' => ValueType::Null]))
+        ->toBe(ValueType::Int);
+
+    expect(fn() => ValueType::expect('', false, ValueType::String, ...['numeric' => ValueType::Int, 'callback' => ValueType::Callable]))
+        ->toThrow(InvalidArgumentException::class, 'Expected one of [string, int, callable], got bool.');
+});
+
+test('expect propagates autoloader exceptions unchanged and permits reentrant classification', function (): void {
+    $class = 'ComponentaTypesReentrantCallable';
+    $failure = new LogicException('Loader failed.');
+    $loads = [];
+    $loader = static function (string $name) use ($class, $failure, &$loads): void {
+        if ($name !== $class) {
+            return;
+        }
+
+        $loads[] = $name;
+        // A callable lookup may run another lookup while the first is active.
+        expect(ValueType::expect('', 'strlen', ValueType::Callable))->toBe(ValueType::Callable)
+            ->and(ValueType::expect('', 42, ValueType::Int))->toBe(ValueType::Int);
+
+        throw $failure;
+    };
+
+    spl_autoload_register($loader);
+    try {
+        try {
+            ValueType::expect('', $class . '::run', ValueType::String, ValueType::Callable);
+            test()->fail('Expected autoloader exception.');
+        } catch (LogicException $caught) {
+            expect($caught)->toBe($failure);
+        }
+
+        expect($loads)->toBe([$class])
+            ->and(ValueType::expect('', $class . '::run', ValueType::String))->toBe(ValueType::String)
+            ->and($loads)->toBe([$class]);
+    } finally {
+        spl_autoload_unregister($loader);
+    }
+});
+
+test('expect uses the current resource state even when expected types are unchanged', function (): void {
+    $resource = fopen('php://temp', 'w+');
+    $types = [ValueType::Resource, ValueType::ClosedResource];
+    try {
+        expect(ValueType::expect('', $resource, ...$types))->toBe(ValueType::Resource);
+    } finally {
+        fclose($resource);
+    }
+
+    expect(ValueType::expect('', $resource, ...$types))->toBe(ValueType::ClosedResource);
+    expect(fn() => ValueType::expect('', $resource, ValueType::Resource))
+        ->toThrow(InvalidArgumentException::class, 'Expected one of [resource], got resource (closed).');
+});
