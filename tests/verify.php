@@ -2,8 +2,10 @@
 
 declare(strict_types=1);
 
+use Componenta\Types\TypeMode;
 use Componenta\Types\ValueType;
 
+require_once dirname(__DIR__) . '/src/TypeMode.php';
 require_once dirname(__DIR__) . '/src/ValueType.php';
 
 $stream = fopen('php://memory', 'r+');
@@ -28,16 +30,21 @@ try {
     foreach ($values as $value) {
         // Use the independent native diagnostic API for scalar and closed-resource
         // labels; normalize object and open-resource diagnostics to their categories.
-        $expected = match (true) {
-            is_callable($value) => 'callable',
+        $native = match (true) {
             is_object($value) => 'object',
             is_resource($value) => 'resource',
             default => get_debug_type($value),
         };
+        $expected = is_callable($value) ? 'callable' : $native;
         $actualClass = is_object($value) ? get_class($value) : $expected;
+        $nativeName = is_object($value) ? get_class($value) : $native;
         foreach ([
             [ValueType::of($value)->value, $expected],
             [ValueType::nameOf($value), $actualClass],
+            [ValueType::of($value, TypeMode::Native)->value, $native],
+            [ValueType::nameOf($value, TypeMode::Native), $nativeName],
+            [ValueType::expect($value, ValueType::from($expected))->value, $expected],
+            [ValueType::expect($value, [ValueType::from($native)], TypeMode::Native)->value, $native],
         ] as [$actual, $wanted]) {
             if ($actual !== $wanted) {
                 throw new RuntimeException(sprintf('Expected %s, got %s.', $wanted, $actual));

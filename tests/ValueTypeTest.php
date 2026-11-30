@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Componenta\Types\TypeMode;
 use Componenta\Types\ValueType;
 
 test('actual runtime types are mutually exclusive and canonical', function (): void {
@@ -38,9 +39,19 @@ test('actual runtime types are mutually exclusive and canonical', function (): v
 
     try {
         foreach ($values as [$value, $expected, $name]) {
+            $native = match (true) {
+                is_string($value) => ValueType::String,
+                is_array($value) => ValueType::Array,
+                is_object($value) => ValueType::Object,
+                default => $expected,
+            };
+
             expect(ValueType::of($value))->toBe($expected)
+                ->and(ValueType::of($value, TypeMode::CallableFirst))->toBe($expected)
+                ->and(ValueType::of($value, TypeMode::Native))->toBe($native)
                 ->and($expected->value)->toBe($name)
-                ->and(ValueType::nameOf($value))->toBe(is_object($value) ? get_class($value) : $name);
+                ->and(ValueType::nameOf($value))->toBe(is_object($value) ? get_class($value) : $name)
+                ->and(ValueType::nameOf($value, TypeMode::Native))->toBe(is_object($value) ? get_class($value) : $native->value);
         }
     } finally {
         fclose($stream);
@@ -186,12 +197,119 @@ test('native enum cases and canonical names remain stable', function (): void {
 });
 
 
-test('nameOf accepts exactly one parameter and always identifies object classes', function (): void {
+test('nameOf requires one value and always identifies object classes', function (): void {
     $method = new ReflectionMethod(ValueType::class, 'nameOf');
 
-    expect($method->getNumberOfParameters())->toBe(1)
+    expect($method->getNumberOfParameters())->toBe(2)
         ->and($method->getNumberOfRequiredParameters())->toBe(1)
+        ->and($method->getParameters()[1]->getDefaultValue())->toBe(TypeMode::CallableFirst)
         ->and(ValueType::nameOf(new stdClass()))->toBe(stdClass::class)
         ->and(ValueType::nameOf(static fn() => null))->toBe(Closure::class)
         ->and(ValueType::nameOf(ValueType::Object))->toBe(ValueType::class);
+});
+
+
+test('native mode never resolves callable names or triggers autoload', function (): void {
+    $class = 'ComponentaTypesNativeModeUnknown';
+    $object = new class {
+        public function __invoke(): never { throw new RuntimeException('Candidate invoked.'); }
+    };
+    $loader = static function (string $name): never {
+        throw new RuntimeException('Unexpected autoload: ' . $name);
+    };
+    spl_autoload_register($loader);
+    try {
+        expect(ValueType::of($class . '::run', TypeMode::Native))->toBe(ValueType::String)
+            ->and(ValueType::of([$class, 'run'], TypeMode::Native))->toBe(ValueType::Array)
+            ->and(ValueType::of($object, TypeMode::Native))->toBe(ValueType::Object)
+            ->and(ValueType::of($object))->toBe(ValueType::Callable)
+            ->and(ValueType::nameOf($class . '::run', TypeMode::Native))->toBe('string')
+            ->and(ValueType::nameOf([$class, 'run'], TypeMode::Native))->toBe('array')
+            ->and(ValueType::nameOf($object, TypeMode::Native))->toBe($object::class)
+            ->and(ValueType::nameOf($object))->toBe($object::class)
+            ->and(ValueType::expect([$class, 'run'], ValueType::Array, TypeMode::Native))->toBe(ValueType::Array);
+    } finally {
+        spl_autoload_unregister($loader);
+    }
+});
+
+test('expect returns the actual matched category for a single type or list', function (): void {
+    $closure = static fn() => null;
+    expect(ValueType::expect(42, ValueType::Int))->toBe(ValueType::Int)
+        ->and(ValueType::expect(42, [ValueType::Int, ValueType::Float]))->toBe(ValueType::Int)
+        ->and(ValueType::expect(1.0, [ValueType::Int, ValueType::Float]))->toBe(ValueType::Float)
+        ->and(ValueType::expect(null, [ValueType::Null]))->toBe(ValueType::Null)
+        ->and(ValueType::expect(false, [ValueType::Bool, ValueType::Bool]))->toBe(ValueType::Bool)
+        ->and(ValueType::expect('strlen', ValueType::Callable))->toBe(ValueType::Callable)
+        ->and(ValueType::expect('strlen', ValueType::String, TypeMode::Native))->toBe(ValueType::String)
+        ->and(ValueType::expect($closure, [ValueType::Object, ValueType::Callable]))->toBe(ValueType::Callable)
+        ->and(ValueType::expect($closure, [ValueType::Object, ValueType::Callable], TypeMode::Native))->toBe(ValueType::Object);
+});
+
+test('expect reports a mismatch without exposing the inspected value', function (): void {
+    $secret = 'secret-token-do-not-log';
+    $cases = [
+        [$secret, ValueType::Int, TypeMode::CallableFirst, 'Expected one of [int], got string.'],
+        [42, [ValueType::Float, ValueType::String], TypeMode::Native, 'Expected one of [float, string], got int.'],
+        ['strlen', ValueType::String, TypeMode::CallableFirst, 'Expected one of [string], got callable.'],
+        ['strlen', ValueType::Callable, TypeMode::Native, 'Expected one of [callable], got string.'],
+        [static fn() => null, ValueType::Object, TypeMode::CallableFirst, 'Expected one of [object], got callable.'],
+    ];
+    foreach ($cases as [$value, $expected, $mode, $message]) {
+        try {
+            ValueType::expect($value, $expected, $mode);
+            test()->fail('Expected InvalidArgumentException.');
+        } catch (InvalidArgumentException $error) {
+            expect($error::class)->toBe(InvalidArgumentException::class)
+                ->and($error->getMessage())->toBe($message)
+                ->and($error->getMessage())->not->toContain($secret);
+        }
+    }
+});
+
+test('expect rejects invalid lists before inspecting even potentially callable values', function (): void {
+    $class = 'ComponentaTypesInvalidExpected';
+    $loads = [];
+    $loader = static function (string $name) use (&$loads): void { $loads[] = $name; };
+    spl_autoload_register($loader);
+    try {
+        foreach ([[], [1 => ValueType::String], ['type' => ValueType::String], [0 => ValueType::String, 2 => ValueType::Array]] as $list) {
+            expect(fn() => ValueType::expect($class . '::run', $list))
+                ->toThrow(InvalidArgumentException::class, 'Expected types must be a non-empty list of ValueType cases.');
+        }
+        foreach ([['string'], [null], [new stdClass()], [TypeMode::Native], [[ValueType::String]], [ValueType::String, 'int']] as $list) {
+            expect(fn() => ValueType::expect($class . '::run', $list))
+                ->toThrow(InvalidArgumentException::class, 'Each expected type must be a ValueType case.');
+        }
+        expect($loads)->toBe([]);
+        // The entire list is validated even if its first member would match.
+        expect(fn() => ValueType::expect(42, [ValueType::Int, 'invalid']))
+            ->toThrow(InvalidArgumentException::class, 'Each expected type must be a ValueType case.');
+    } finally {
+        spl_autoload_unregister($loader);
+    }
+});
+
+test('expect detects once and snapshots referenced list entries before autoload', function (): void {
+    $name = 'ComponentaTypesExpectMissing';
+    $expected = ValueType::String;
+    $list = [&$expected, ValueType::Int];
+    $loads = [];
+    $loader = static function (string $class) use (&$expected, &$loads): void {
+        $loads[] = $class;
+        $expected = ValueType::Object;
+    };
+    spl_autoload_register($loader);
+    try {
+        expect(ValueType::expect($name . '::run', $list))->toBe(ValueType::String)
+            ->and($loads)->toBe([$name])
+            ->and($expected)->toBe(ValueType::Object);
+
+        $loads = [];
+        expect(fn() => ValueType::expect($name . '::run', ValueType::Int))
+            ->toThrow(InvalidArgumentException::class, 'Expected one of [int], got string.');
+        expect($loads)->toBe([$name]);
+    } finally {
+        spl_autoload_unregister($loader);
+    }
 });

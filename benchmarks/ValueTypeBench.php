@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Componenta\Types\Benchmarks;
 
+use Componenta\Types\TypeMode;
 use Componenta\Types\ValueType;
 use PhpBench\Attributes as Bench;
 
@@ -29,6 +30,27 @@ final class ValueTypeBench
     public function benchDetect(): void
     {
         if (ValueType::of($this->value) !== ValueType::Int) {
+            throw new \LogicException('Unexpected type.');
+        }
+    }
+
+    public function benchNativeMode(): void
+    {
+        if (ValueType::of($this->value, TypeMode::Native) !== ValueType::Int) {
+            throw new \LogicException('Unexpected type.');
+        }
+    }
+
+    public function benchExpectSingle(): void
+    {
+        if (ValueType::expect($this->value, ValueType::Int) !== ValueType::Int) {
+            throw new \LogicException('Unexpected type.');
+        }
+    }
+
+    public function benchExpectList(): void
+    {
+        if (ValueType::expect($this->value, [ValueType::Float, ValueType::Int]) !== ValueType::Int) {
             throw new \LogicException('Unexpected type.');
         }
     }
