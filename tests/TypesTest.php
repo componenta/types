@@ -239,7 +239,7 @@ test('unsupported reflection types are rejected', function (): void {
         public function allowsNull(): bool { return false; }
         public function __toString(): string { return 'unsupported'; }
     };
-    expect(fn() => M::matches(null, $type))->toThrow(InvalidTypeException::class);
+    expect(fn() => M::matches(null, $type))->toThrow(InvalidTypeException::class, 'Unsupported reflection type: ' . $type::class);
 });
 
 test('global callable checks cannot see matcher internals or leak a prior scope', function (): void {
@@ -313,4 +313,69 @@ test('class name lookup can explicitly load each declaration kind', function ():
     } finally {
         spl_autoload_unregister($loader);
     }
+});
+
+
+test('contextual names resolve with precise scope and diagnostics', function (): void {
+    $scope = new TypeContext(new ReflectionClass(Child::class), new ReflectionClass(Child::class));
+    expect($scope->resolve('self'))->toBe(Child::class)
+        ->and(M::matches(new Child(), 'SELF', context: $scope))->toBeTrue()
+        ->and(M::matches(new Base(), 'self', context: $scope))->toBeFalse()
+        ->and(M::matches(new Base(), 'parent', context: $scope))->toBeTrue()
+        ->and(M::matches(new OnlyB(), 'parent', context: $scope))->toBeFalse();
+    foreach (['self', 'parent', 'static'] as $name) {
+        expect(fn() => M::matches(new Child(), $name))
+            ->toThrow(InvalidTypeException::class, $name . ' requires a type context.');
+    }
+    $type = (new ReflectionFunction(static function (int|string $value): void {}))->getParameters()[0]->getType();
+    expect(fn() => TypeAssert::matches(false, $type))
+        ->toThrow(TypeMismatchException::class, 'Expected string|int, got bool.');
+});
+
+test('canonical identity and inheritance do not autoload by default', function (): void {
+    $loads = [];
+    $aliases = [
+        'TypesIdentityBase' => Base::class,
+        'TypesIdentityChild' => Child::class,
+        'TypesIdentityInterface' => A::class,
+    ];
+    $loader = static function (string $name) use (&$loads, $aliases): void {
+        $loads[] = $name;
+        if (isset($aliases[$name])) {
+            class_alias($aliases[$name], $name);
+        }
+    };
+    spl_autoload_register($loader);
+    try {
+        expect(ClassName::canonical('TypesIdentityBase'))->toBeNull()
+            ->and(ClassName::equals('TypesIdentityChild', Child::class))->toBeFalse()
+            ->and(ClassName::equals(Base::class, 'TypesIdentityBase'))->toBeFalse()
+            ->and(ClassName::isSubclassOf('TypesIdentityChild', Base::class))->toBeFalse()
+            ->and(ClassName::isSubclassOf(Child::class, 'TypesIdentityBase'))->toBeFalse()
+            ->and($loads)->toBe([]);
+        expect(ClassName::equals(Child::class, 'TypesIdentityChild', true))->toBeTrue()
+            ->and(ClassName::isSubclassOf('TypesIdentityChild', 'TypesIdentityBase', true))->toBeTrue()
+            ->and(ClassName::canonical('TypesIdentityInterface', true))->toBe(A::class)
+            ->and($loads)->toBe(['TypesIdentityChild', 'TypesIdentityBase', 'TypesIdentityInterface']);
+    } finally {
+        spl_autoload_unregister($loader);
+    }
+});
+
+test('unknown anonymous descriptors are rejected without autoload', function (): void {
+    $loads = [];
+    $loader = static function (string $class) use (&$loads): void { $loads[] = $class; };
+    spl_autoload_register($loader);
+    try {
+        expect(fn() => M::matches(new Base(), "Missing@anonymous\0Types"))
+            ->toThrow(InvalidTypeException::class, 'Expected a single named type.');
+        expect($loads)->toBe([]);
+    } finally {
+        spl_autoload_unregister($loader);
+    }
+});
+
+test('logical composition preserves order and ignores array keys', function (): void {
+    expect(M::matchesAny(1, ['first' => T::String, 'second' => T::Int]))->toBeTrue()
+        ->and(M::matchesAll(new Child(), [2 => A::class, 7 => B::class]))->toBeTrue();
 });

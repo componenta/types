@@ -9,6 +9,7 @@ use ReflectionClass;
 /** Named declaration inspection. Autoload is opt-in. */
 final class ClassName
 {
+    /** @codeCoverageIgnore Static-only utility; the constructor is intentionally inaccessible. */
     private function __construct() {}
 
     /** Includes classes, interfaces, traits and enums. */

@@ -11,6 +11,7 @@ use ReflectionType;
 /** Non-coercing guards; error messages contain types, not value contents. */
 final class TypeAssert
 {
+    /** @codeCoverageIgnore Static-only utility; the constructor is intentionally inaccessible. */
     private function __construct() {}
 
     /** @throws TypeMismatchException|InvalidTypeException */
@@ -21,7 +22,7 @@ final class TypeAssert
         ?TypeContext $context = null,
     ): void {
         if (!TypeMatcher::matches($value, $type, $mode, $context)) {
-            $expected = $type instanceof BuiltinType ? $type->value : (string) $type;
+            $expected = $type instanceof BuiltinType ? $type->value : $type;
             throw new TypeMismatchException(sprintf('Expected %s, got %s.', $expected, get_debug_type($value)));
         }
     }

@@ -18,6 +18,7 @@ final class TypeMatcher
     /** @var (Closure(mixed): bool)|null */
     private static ?Closure $globalCheck = null;
 
+    /** @codeCoverageIgnore Static-only utility; the constructor is intentionally inaccessible. */
     private function __construct() {}
 
     /**
@@ -61,15 +62,15 @@ final class TypeMatcher
         }
 
         if ($type instanceof ReflectionIntersectionType) {
-            return self::matchesAll($value, array_values($type->getTypes()), $mode, $context);
+            return self::matchesAll($value, $type->getTypes(), $mode, $context);
         }
 
         throw new InvalidTypeException('Unsupported reflection type: ' . $type::class);
     }
 
     /**
-     * Logical disjunction; empty input is false. Evaluated in supplied order.
-     * @param list<BuiltinType|string|ReflectionType> $types
+     * Logical disjunction; empty input is false. Evaluated in supplied order; keys are ignored.
+     * @param array<array-key, BuiltinType|string|ReflectionType> $types
      * @throws InvalidTypeException
      */
     public static function matchesAny(
@@ -88,8 +89,8 @@ final class TypeMatcher
     }
 
     /**
-     * Logical conjunction; empty input is true. Evaluated in supplied order.
-     * @param list<BuiltinType|string|ReflectionType> $types
+     * Logical conjunction; empty input is true. Evaluated in supplied order; keys are ignored.
+     * @param array<array-key, BuiltinType|string|ReflectionType> $types
      * @throws InvalidTypeException
      */
     public static function matchesAll(
