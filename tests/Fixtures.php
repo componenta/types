@@ -13,6 +13,18 @@ class Base implements A
     private static function hidden(): void {}
     protected static function protectedMethod(): void {}
     public static function visible(): void {}
+    public function instancePublic(): void {}
+    private function instancePrivate(): void {}
+    public function acceptInstanceCallable(callable $value): void {}
+    public function nativeInstanceCallable(mixed $value): bool
+    {
+        try {
+            $this->acceptInstanceCallable($value);
+            return true;
+        } catch (\TypeError) {
+            return false;
+        }
+    }
     public static function acceptCallable(callable $value): void {}
     public static function nativeCallable(mixed $value): bool
     {
@@ -32,6 +44,7 @@ final class Child extends Base implements B
 {
     use Marker;
     public static function childOnly(): void {}
+    public function childInstance(): void {}
     private static function childPrivate(): void {}
     public function parentType(parent $value): parent { return $value; }
 }

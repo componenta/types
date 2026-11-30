@@ -32,6 +32,7 @@ final readonly class TypeContext
     public function __construct(
         ReflectionClass $declaringClass,
         ?ReflectionClass $calledClass = null,
+        public ?object $receiver = null,
     ) {
         // ReflectionClass is mutable and extensible; do not retain borrowed reflectors.
         $declaringClass = self::snapshot($declaringClass);
@@ -45,9 +46,19 @@ final readonly class TypeContext
             throw new InvalidTypeException('Called class must be compatible with the declaring class.');
         }
 
+        if ($receiver !== null) {
+            $declaration = $declaringClass->getName();
+            if (!$receiver instanceof $declaration) {
+                throw new InvalidTypeException('Receiver must be compatible with the declaring class.');
+            }
+            if ($calledClass !== null && $calledClass->getName() !== $receiver::class) {
+                throw new InvalidTypeException('Called class must equal the receiver class.');
+            }
+        }
+
         $parent = $declaringClass->getParentClass();
         $this->declaringClass = $declaringClass->getName();
-        $this->calledClass = $calledClass?->getName();
+        $this->calledClass = $receiver !== null ? $receiver::class : $calledClass?->getName();
         $this->callableScope = $declaringClass->isUserDefined() ? $this->declaringClass : null;
         $this->parentClass = $parent === false ? null : $parent->getName();
     }

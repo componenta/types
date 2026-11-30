@@ -460,3 +460,55 @@ test('late-static forwarding does not convert an interface to the declaring clas
     expect(M::matches([Child::class, 'childOnly'], T::Callable, context: $scope))->toBeTrue()
         ->and(M::matches([Base::class, 'hidden'], T::Callable, context: $scope))->toBeFalse();
 });
+
+
+test('instance callable checking models an explicit receiver without calling it', function (): void {
+    $receiver = new Child();
+    $context = new TypeContext(new ReflectionClass(Base::class), receiver: $receiver);
+    $explicit = new TypeContext(new ReflectionClass(Base::class), new ReflectionClass(Child::class), $receiver);
+    $staticContext = new TypeContext(new ReflectionClass(Base::class), new ReflectionClass(Child::class));
+    expect($context->calledClass)->toBe(Child::class)
+        ->and($context->receiver)->toBe($receiver)
+        ->and($explicit->calledClass)->toBe(Child::class)
+        ->and(M::matches($receiver, 'static', context: $context))->toBeTrue();
+    set_error_handler(static fn(): bool => true, E_DEPRECATED);
+    try {
+        $values = [
+            'self::instancePublic', 'self::instancePrivate', 'static::childInstance',
+            [Base::class, 'instancePublic'], [Base::class, 'instancePrivate'],
+            [Child::class, 'childInstance'], [$receiver, 'instancePrivate'],
+            [$receiver, 'childInstance'], [Base::class, 'visible'], 'strlen', null,
+        ];
+        foreach ($values as $value) {
+            expect(M::matches($value, T::Callable, context: $context))->toBe($receiver->nativeInstanceCallable($value));
+        }
+        expect(M::matches('self::instancePrivate', T::Callable, context: $context))->toBeTrue()
+            ->and(M::matches('self::instancePrivate', T::Callable, context: $staticContext))->toBeFalse();
+    } finally {
+        restore_error_handler();
+    }
+});
+
+test('receiver context rejects incompatible or contradictory scopes', function (): void {
+    $declaration = new ReflectionClass(Base::class);
+    expect(fn() => new TypeContext($declaration, receiver: new OnlyB()))
+        ->toThrow(InvalidTypeException::class, 'Receiver must be compatible with the declaring class.');
+    expect(fn() => new TypeContext($declaration, $declaration, new Child()))
+        ->toThrow(InvalidTypeException::class, 'Called class must equal the receiver class.');
+    $interface = new TypeContext(new ReflectionClass(A::class), receiver: new Child());
+    expect($interface->calledClass)->toBe(Child::class);
+    $internal = new TypeContext(new ReflectionClass(DateTime::class), receiver: new DateTime());
+    expect(M::matches([Base::class, 'hidden'], T::Callable, context: $internal))->toBeFalse();
+});
+
+test('native self and parent types retain declaration identity', function (): void {
+    $context = new TypeContext(new ReflectionClass(Base::class));
+    $self = (new ReflectionMethod(Base::class, 'types'))->getParameters()[0]->getType();
+    expect(M::matches(new Child(), $self, context: $context))->toBeTrue()
+        ->and(M::matches(new OnlyB(), $self, context: $context))->toBeFalse()
+        ->and(fn() => M::matches(new Child(), $self))->toThrow(InvalidTypeException::class);
+    $parent = (new ReflectionMethod(Child::class, 'parentType'))->getReturnType();
+    expect(M::matches(new Base(), $parent, context: new TypeContext(new ReflectionClass(Child::class))))->toBeTrue()
+        ->and(M::matches(new OnlyB(), $parent, context: new TypeContext(new ReflectionClass(Child::class))))->toBeFalse()
+        ->and(fn() => M::matches(new Base(), $parent))->toThrow(InvalidTypeException::class);
+});

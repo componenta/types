@@ -197,9 +197,16 @@ final class TypeMatcher
         }
 
         // TypeContext snapshots a loaded, user-defined scope; binding cannot fail.
+        // An explicitly supplied receiver models the instance frame, including $this.
+        if ($context->receiver !== null) {
+            $check = Closure::bind(fn(mixed $candidate): bool => is_callable($candidate), $context->receiver, $scope);
+
+            return $check($value);
+        }
+
         $check = Closure::bind(static fn(mixed $candidate): bool => is_callable($candidate), null, $scope);
 
-        $calledClass = $context?->calledClass;
+        $calledClass = $context->calledClass;
         if ($calledClass === null || $calledClass === $scope) {
             return $check($value);
         }
