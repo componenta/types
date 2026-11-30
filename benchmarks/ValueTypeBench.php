@@ -42,7 +42,7 @@ final class ValueTypeBench
 
     public function benchObjectClass(): void
     {
-        if (ValueType::nameOf($this->object, true) !== \stdClass::class) {
+        if (ValueType::nameOf($this->object) !== \stdClass::class) {
             throw new \LogicException('Unexpected class.');
         }
     }

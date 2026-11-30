@@ -39,9 +39,8 @@ test('actual runtime types are mutually exclusive and canonical', function (): v
     try {
         foreach ($values as [$value, $expected, $name]) {
             expect(ValueType::of($value))->toBe($expected)
-                ->and(ValueType::nameOf($value))->toBe($name)
-                ->and(ValueType::nameOf($value, objectAsClass: true))
-                ->toBe(is_object($value) ? get_class($value) : $name);
+                ->and($expected->value)->toBe($name)
+                ->and(ValueType::nameOf($value))->toBe(is_object($value) ? get_class($value) : $name);
         }
     } finally {
         fclose($stream);
@@ -57,8 +56,7 @@ test('class names identify the actual object declaration', function (): void {
     $objects = [new $alias(), new DateTimeImmutable(), $anonymous, ValueTypeFixture::One, static fn() => null];
     foreach ($objects as $object) {
         expect(ValueType::of($object))->toBe(ValueType::Object)
-            ->and(ValueType::nameOf($object))->toBe('object')
-            ->and(ValueType::nameOf($object, true))->toBe(get_class($object));
+            ->and(ValueType::nameOf($object))->toBe(get_class($object));
     }
 });
 
@@ -83,7 +81,7 @@ test('type detection never autoloads or invokes user code', function (): void {
             ->and(ValueType::of(['MissingValueTypeClass', 'run']))->toBe(ValueType::Array)
             ->and(ValueType::of([$object, 'missing']))->toBe(ValueType::Array)
             ->and(ValueType::of($object))->toBe(ValueType::Object)
-            ->and(ValueType::nameOf($object, true))->toBe($object::class)
+            ->and(ValueType::nameOf($object))->toBe($object::class)
             ->and(ValueType::of($generator))->toBe(ValueType::Object);
     } finally {
         spl_autoload_unregister($loader);
@@ -105,7 +103,7 @@ test('recursive arrays and references are classified without traversal', functio
     $value['self'] = &$value;
 
     expect(ValueType::of($value))->toBe(ValueType::Array)
-        ->and(ValueType::nameOf($value, true))->toBe('array');
+        ->and(ValueType::nameOf($value))->toBe('array');
 
     $ref = &$value;
     $value = 7;
@@ -118,4 +116,15 @@ test('recursive arrays and references are classified without traversal', functio
 test('native enum cases and canonical names remain stable', function (): void {
     expect(array_map(static fn(ValueType $type): string => $type->value, ValueType::cases()))
         ->toBe(['null', 'bool', 'int', 'float', 'string', 'array', 'object', 'resource', 'resource (closed)', 'unknown type']);
+});
+
+
+test('nameOf accepts exactly one parameter and always identifies object classes', function (): void {
+    $method = new ReflectionMethod(ValueType::class, 'nameOf');
+
+    expect($method->getNumberOfParameters())->toBe(1)
+        ->and($method->getNumberOfRequiredParameters())->toBe(1)
+        ->and(ValueType::nameOf(new stdClass()))->toBe(stdClass::class)
+        ->and(ValueType::nameOf(static fn() => null))->toBe(Closure::class)
+        ->and(ValueType::nameOf(ValueType::Object))->toBe(ValueType::class);
 });

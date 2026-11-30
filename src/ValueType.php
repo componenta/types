@@ -37,13 +37,13 @@ enum ValueType: string
     }
 
     /**
-     * Return a canonical type name, optionally retaining an object's exact class.
+     * Return the exact class name of an object, or the canonical name of its non-object type.
      *
      * @return non-empty-string
      */
-    public static function nameOf(mixed $value, bool $objectAsClass = false): string
+    public static function nameOf(mixed $value): string
     {
-        if ($objectAsClass && is_object($value)) {
+        if (is_object($value)) {
             return $value::class;
         }
 

@@ -36,8 +36,7 @@ try {
         $actualClass = is_object($value) ? get_class($value) : $expected;
         foreach ([
             [ValueType::of($value)->value, $expected],
-            [ValueType::nameOf($value), $expected],
-            [ValueType::nameOf($value, true), $actualClass],
+            [ValueType::nameOf($value), $actualClass],
         ] as [$actual, $wanted]) {
             if ($actual !== $wanted) {
                 throw new RuntimeException(sprintf('Expected %s, got %s.', $wanted, $actual));

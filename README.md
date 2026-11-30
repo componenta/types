@@ -17,11 +17,12 @@ ValueType::of(42);                       // ValueType::Int
 ValueType::of('strlen');                 // ValueType::String
 ValueType::of(static fn() => null);      // ValueType::Object
 ValueType::nameOf(42);                   // 'int'
-ValueType::nameOf(new DateTime());       // 'object'
-ValueType::nameOf(new DateTime(), objectAsClass: true); // 'DateTime'
+ValueType::of(new DateTime());           // ValueType::Object
+ValueType::nameOf(new DateTime());       // 'DateTime'
+ValueType::nameOf(static fn() => null);  // 'Closure'
 ```
 
-`ValueType::of(mixed $value): ValueType` returns the mutually exclusive native runtime category of a value. `ValueType::nameOf(mixed $value, bool $objectAsClass = false): string` returns its canonical name, or the exact runtime class name of an object if requested.
+`ValueType::of(mixed $value): ValueType` returns the mutually exclusive native runtime category of a value. `ValueType::nameOf(mixed $value): string` returns the canonical name for a non-object value and always returns the exact runtime class name for an object. To obtain the generic object category name instead, use `ValueType::of($value)->value`.
 
 | Enum case | Canonical name |
 | --- | --- |
@@ -38,7 +39,7 @@ ValueType::nameOf(new DateTime(), objectAsClass: true); // 'DateTime'
 
 Unknown represents PHP's defensive native gettype() fallback, not an ordinary userland type. Closed resources remain distinct from open resources. Callable strings and arrays remain strings and arrays; closures, enum cases, invokable and iterable objects remain objects.
 
-The class name option returns the exact engine identifier (including anonymous class identifiers and the original declaration name when an alias was used). For diagnostic labels with resource subtypes or shortened anonymous class names, use PHP's get_debug_type().
+For objects, `nameOf()` returns the exact engine identifier (including anonymous class identifiers and the original declaration name when an alias was used). For diagnostic labels with resource subtypes or shortened anonymous class names, use PHP's get_debug_type().
 
 Detection never invokes autoloaders, calls user code, converts values, or traverses arrays or iterables. Type membership, assertions, reflection of declarations and conversion are outside the package's scope.
 
