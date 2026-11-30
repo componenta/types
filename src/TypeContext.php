@@ -6,6 +6,8 @@ namespace Componenta\Types;
 
 use Componenta\Types\Exception\InvalidTypeException;
 use ReflectionClass;
+use ReflectionMethod;
+use Error;
 
 /** Immutable snapshot of the effective declaring scope and late-static binding target. */
 final readonly class TypeContext
@@ -57,9 +59,13 @@ final readonly class TypeContext
      */
     private static function snapshot(ReflectionClass $reflection): ReflectionClass
     {
-        $name = $reflection->getName();
-        if (!ClassName::exists($name)) {
-            throw new InvalidTypeException('The reflection scope must designate a loaded declaration.');
+        try {
+            // Invoke the engine implementation, not a userland override that can
+            // report a different class or mutate the borrowed reflector.
+            /** @var class-string $name */
+            $name = (new ReflectionMethod(ReflectionClass::class, 'getName'))->invoke($reflection);
+        } catch (Error $error) {
+            throw new InvalidTypeException('The reflection scope must be initialized.', previous: $error);
         }
 
         return new ReflectionClass($name);

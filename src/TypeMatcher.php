@@ -40,12 +40,24 @@ final class TypeMatcher
             return self::named($value, $type, $mode, $context);
         }
 
-        if ($type instanceof ReflectionNamedType) {
-            return ($value === null && $type->allowsNull())
-                || self::named($value, $type->getName(), $mode, $context);
+        // Only engine-produced type descriptors are supported. Userland reflection
+        // subclasses can lie about their names or expose cyclic type graphs.
+        if ($type::class === ReflectionNamedType::class) {
+            if ($value === null && $type->allowsNull()) {
+                return true;
+            }
+
+            $name = $type->getName();
+            if ($type->isBuiltin() || in_array($name, ['self', 'parent', 'static'], true)) {
+                return self::named($value, $name, $mode, $context);
+            }
+
+            // A non-builtin reflection name is a declaration, not a string
+            // predicate: PHP permits e.g. a class named \resource.
+            return is_object($value) && $value instanceof $name;
         }
 
-        if ($type instanceof ReflectionUnionType) {
+        if ($type::class === ReflectionUnionType::class) {
             $callable = false;
             foreach ($type->getTypes() as $member) {
                 // A matching ordinary member needs no callable lookup/autoload.
@@ -61,7 +73,7 @@ final class TypeMatcher
             return $callable && self::builtin($value, BuiltinType::Callable, $mode, $context);
         }
 
-        if ($type instanceof ReflectionIntersectionType) {
+        if ($type::class === ReflectionIntersectionType::class) {
             return self::matchesAll($value, $type->getTypes(), $mode, $context);
         }
 
@@ -187,6 +199,19 @@ final class TypeMatcher
         // TypeContext snapshots a loaded, user-defined scope; binding cannot fail.
         $check = Closure::bind(static fn(mixed $candidate): bool => is_callable($candidate), null, $scope);
 
-        return $check($value);
+        $calledClass = $context?->calledClass;
+        if ($calledClass === null || $calledClass === $scope) {
+            return $check($value);
+        }
+
+        // A forwarding call preserves the declaring scope's private/protected
+        // visibility and supplies the actual called class to static:: callables.
+        $forward = Closure::bind(
+            static fn(Closure $checker, mixed $candidate): bool => forward_static_call($checker, $candidate) === true,
+            null,
+            $calledClass,
+        );
+
+        return $forward($check, $value);
     }
 }

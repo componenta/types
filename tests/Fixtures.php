@@ -13,6 +13,16 @@ class Base implements A
     private static function hidden(): void {}
     protected static function protectedMethod(): void {}
     public static function visible(): void {}
+    public static function acceptCallable(callable $value): void {}
+    public static function nativeCallable(mixed $value): bool
+    {
+        try {
+            static::acceptCallable($value);
+            return true;
+        } catch (\TypeError) {
+            return false;
+        }
+    }
     public function types(self $self, ?A $nullable, float $float, iterable $iterable, callable $callable, (A&B)|int|null $dnf): static
     {
         return $this;
@@ -21,6 +31,8 @@ class Base implements A
 final class Child extends Base implements B
 {
     use Marker;
+    public static function childOnly(): void {}
+    private static function childPrivate(): void {}
     public function parentType(parent $value): parent { return $value; }
 }
 final class OnlyB implements B {}

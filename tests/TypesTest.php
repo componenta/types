@@ -228,10 +228,15 @@ test('reflection scope is snapshotted and traits must use the consuming class', 
         ->and($context->resolve('parent'))->toBe(Base::class)
         ->and(M::matches(new Child(), 'static', context: $context))->toBeTrue();
     expect(fn() => new TypeContext(new ReflectionClass(Marker::class)))->toThrow(InvalidTypeException::class);
-    $invalidReflection = new class(Base::class) extends ReflectionClass {
-        public function getName(): string { return 'MissingScopeForTypeContext'; }
+    $customReflection = new class(Base::class) extends ReflectionClass {
+        public function getName(): string { throw new RuntimeException('An override must not be called.'); }
     };
-    expect(fn() => new TypeContext($invalidReflection))->toThrow(InvalidTypeException::class);
+    expect(new TypeContext($customReflection)->declaringClass)->toBe(Base::class);
+    $uninitialized = new class extends ReflectionClass {
+        public function __construct() {}
+    };
+    expect(fn() => new TypeContext($uninitialized))->toThrow(InvalidTypeException::class, 'The reflection scope must be initialized.');
+    expect(new TypeContext(new ReflectionObject(new Child()))->declaringClass)->toBe(Child::class);
 });
 
 test('unsupported reflection types are rejected', function (): void {
@@ -378,4 +383,80 @@ test('unknown anonymous descriptors are rejected without autoload', function ():
 test('logical composition preserves order and ignores array keys', function (): void {
     expect(M::matchesAny(1, ['first' => T::String, 'second' => T::Int]))->toBeTrue()
         ->and(M::matchesAll(new Child(), [2 => A::class, 7 => B::class]))->toBeTrue();
+});
+
+
+test('native reflection does not confuse declarations with runtime predicate names', function (): void {
+    require_once __DIR__ . '/ResourceFixture.php';
+    $function = static function (\resource $value): void {};
+    $type = (new ReflectionFunction($function))->getParameters()[0]->getType();
+    expect($type->isBuiltin())->toBeFalse()
+        ->and($type->getName())->toBe('resource');
+    $stream = fopen('php://memory', 'r+');
+    try {
+        expect(M::matches(new \resource(), $type))->toBeTrue()
+            ->and(M::matches($stream, $type))->toBeFalse()
+            ->and(M::matches(new \resource(), '\resource'))->toBeTrue()
+            ->and(M::matches(new \resource(), T::Resource))->toBeFalse()
+            ->and(M::matches($stream, 'resource'))->toBeTrue();
+        $union = (new ReflectionFunction(static function (\resource|int|null $v): void {}))->getParameters()[0]->getType();
+        expect(M::matches(new \resource(), $union))->toBeTrue()
+            ->and(M::matches($stream, $union))->toBeFalse()
+            ->and(M::matches(3, $union))->toBeTrue()
+            ->and(M::matches(null, $union))->toBeTrue();
+    } finally {
+        fclose($stream);
+    }
+});
+
+test('userland subclasses of native reflection types cannot forge or recurse through descriptors', function (): void {
+    $named = new class extends ReflectionNamedType {
+        public function allowsNull(): bool { throw new RuntimeException('Unexpected virtual method call.'); }
+        public function getName(): string { throw new RuntimeException('Unexpected virtual method call.'); }
+    };
+    $union = new class extends ReflectionUnionType {
+        public function getTypes(): array { return [$this]; }
+    };
+    $intersection = new class extends ReflectionIntersectionType {
+        public function getTypes(): array { return [$this]; }
+    };
+    foreach ([$named, $union, $intersection] as $type) {
+        expect(fn() => M::matches(null, $type))
+            ->toThrow(InvalidTypeException::class, 'Unsupported reflection type: ' . $type::class);
+    }
+});
+
+test('late-static callable checking preserves both declaring visibility and called class', function (): void {
+    $scope = new TypeContext(new ReflectionClass(Base::class), new ReflectionClass(Child::class));
+    $base = new TypeContext(new ReflectionClass(Base::class), new ReflectionClass(Base::class));
+    $type = (new ReflectionMethod(Base::class, 'acceptCallable'))->getParameters()[0]->getType();
+    // Deprecated contextual callable forms are still checked by the PHP engine.
+    // The test observes them rather than converting or invoking the callables.
+    $deprecations = [];
+    set_error_handler(static function (int $level, string $message) use (&$deprecations): bool {
+        $deprecations[] = $message;
+        return true;
+    }, E_DEPRECATED);
+    try {
+        $values = [
+            'static::childOnly', 'self::childOnly', 'STATIC::childOnly',
+            ['static', 'childOnly'], [Child::class, 'static::childOnly'],
+            [Base::class, 'static::childOnly'], [new Child(), 'static::childOnly'],
+            ['static', 'hidden'], ['static', 'childPrivate'], [Base::class, 'hidden'],
+            [Child::class, 'visible'], 'strlen', static fn() => null, null,
+        ];
+        foreach ($values as $value) {
+            expect(M::matches($value, $type, Mode::StrictParameter, $scope))->toBe(Child::nativeCallable($value));
+            expect(M::matches($value, $type, Mode::StrictParameter, $base))->toBe(Base::nativeCallable($value));
+        }
+    } finally {
+        restore_error_handler();
+    }
+    expect($deprecations)->not->toBeEmpty();
+});
+
+test('late-static forwarding does not convert an interface to the declaring class', function (): void {
+    $scope = new TypeContext(new ReflectionClass(A::class), new ReflectionClass(Child::class));
+    expect(M::matches([Child::class, 'childOnly'], T::Callable, context: $scope))->toBeTrue()
+        ->and(M::matches([Base::class, 'hidden'], T::Callable, context: $scope))->toBeFalse();
 });
