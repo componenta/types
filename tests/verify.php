@@ -45,6 +45,8 @@ try {
             [ValueType::nameOf($value, TypeMode::Native), $nativeName],
             [ValueType::expect($value, ValueType::from($expected))->value, $expected],
             [ValueType::expect($value, [ValueType::from($native)])->value, $native],
+            [ValueType::expect($value, ValueType::from($native), ValueType::from($expected))->value, $expected],
+            [ValueType::expect($value, [ValueType::from($expected)], ValueType::from($native), 'Unused %s')->value, $expected],
         ] as [$actual, $wanted]) {
             if ($actual !== $wanted) {
                 throw new RuntimeException(sprintf('Expected %s, got %s.', $wanted, $actual));

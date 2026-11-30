@@ -383,3 +383,74 @@ test('expect supports literal mismatch message templates without evaluating arbi
     expect(fn() => ValueType::expect(42, [], 'Unused %s'))
         ->toThrow(InvalidArgumentException::class, 'Expected types must be a non-empty list of ValueType cases.');
 });
+
+
+test('expect accepts any number of additional expected types and an optional final message', function (): void {
+    expect(ValueType::expect(42, ValueType::Float, ValueType::Int))->toBe(ValueType::Int)
+        ->and(ValueType::expect(42, ValueType::String, ValueType::Float, ValueType::Int, ValueType::Null))->toBe(ValueType::Int)
+        ->and(ValueType::expect('strlen', ValueType::String, ValueType::Callable))->toBe(ValueType::Callable)
+        ->and(ValueType::expect('strlen', ValueType::Callable, ValueType::String))->toBe(ValueType::Callable)
+        ->and(ValueType::expect('strlen', [ValueType::Int, ValueType::String], ValueType::Callable))->toBe(ValueType::Callable)
+        ->and(ValueType::expect('strlen', ValueType::Int, ValueType::String, 'Unused %s'))->toBe(ValueType::String)
+        ->and(ValueType::expect(static fn() => null, ValueType::Object, ValueType::Callable))->toBe(ValueType::Callable)
+        ->and(ValueType::expect(42, [ValueType::String], ValueType::Float, ValueType::Int, message: 'Unused %s'))->toBe(ValueType::Int)
+        ->and(ValueType::expect(42, ValueType::Int, ValueType::Int))->toBe(ValueType::Int);
+
+    expect(fn() => ValueType::expect(false, ValueType::String, ValueType::Callable, ValueType::Array))
+        ->toThrow(InvalidArgumentException::class, 'Expected one of [string, callable, array], got bool.');
+    expect(fn() => ValueType::expect(false, [ValueType::String, ValueType::Array], ValueType::Callable, 'Got %s.'))
+        ->toThrow(InvalidArgumentException::class, 'Got bool.');
+    expect(fn() => ValueType::expect(42, ValueType::Float, ValueType::String, message: 'Unexpected %s.'))
+        ->toThrow(InvalidArgumentException::class, 'Unexpected int.');
+});
+
+test('expect rejects malformed variadic arguments before inspecting the value', function (): void {
+    $class = 'ComponentaTypesInvalidVariadic';
+    $loads = [];
+    $loader = static function (string $name) use (&$loads): void { $loads[] = $name; };
+    spl_autoload_register($loader);
+    try {
+        $candidate = $class . '::run';
+        expect(fn() => ValueType::expect($candidate, ValueType::Callable, 'Message', ValueType::String))
+            ->toThrow(InvalidArgumentException::class, 'The mismatch message must be the final argument.');
+        expect(fn() => ValueType::expect($candidate, ValueType::Callable, 'First', 'Second'))
+            ->toThrow(InvalidArgumentException::class, 'The mismatch message must be the final argument.');
+        expect(fn() => ValueType::expect($candidate, ValueType::Callable, '', ValueType::String))
+            ->toThrow(InvalidArgumentException::class, 'The mismatch message must be the final argument.');
+        expect(fn() => ValueType::expect($candidate, ValueType::Callable, typo: 'Message'))
+            ->toThrow(InvalidArgumentException::class, 'Only the mismatch message may be passed as a named variadic argument.');
+        expect(fn() => ValueType::expect($candidate, ValueType::Callable, message: ValueType::String))
+            ->toThrow(InvalidArgumentException::class, 'Only the mismatch message may be passed as a named variadic argument.');
+        expect(fn() => ValueType::expect($candidate, ValueType::Callable, 'First', message: 'Second'))
+            ->toThrow(InvalidArgumentException::class, 'The mismatch message must be the final argument.');
+        expect(fn() => ValueType::expect($candidate, [], ValueType::Callable))
+            ->toThrow(InvalidArgumentException::class, 'Expected types must be a non-empty list of ValueType cases.');
+        expect(fn() => ValueType::expect($candidate, [ValueType::String, 'invalid'], ValueType::Callable))
+            ->toThrow(InvalidArgumentException::class, 'Each expected type must be a ValueType case.');
+        expect(fn() => ValueType::expect(42, ValueType::Int, 'Message', ValueType::Float))
+            ->toThrow(InvalidArgumentException::class, 'The mismatch message must be the final argument.');
+        expect($loads)->toBe([]);
+    } finally {
+        spl_autoload_unregister($loader);
+    }
+});
+
+test('variadic expect selects the mode from every expected type and classifies once', function (): void {
+    $class = 'ComponentaTypesVariadicUnknown';
+    $loads = [];
+    $loader = static function (string $name) use (&$loads): void { $loads[] = $name; };
+    spl_autoload_register($loader);
+    try {
+        expect(ValueType::expect($class . '::run', ValueType::String, ValueType::Int))->toBe(ValueType::String)
+            ->and($loads)->toBe([]);
+        expect(ValueType::expect($class . '::run', ValueType::String, ValueType::Int, ValueType::Callable, 'Unused %s'))
+            ->toBe(ValueType::String)
+            ->and($loads)->toBe([$class]);
+        $loads = [];
+        expect(fn() => ValueType::expect($class . '::run', ValueType::Int, ValueType::Callable, message: 'Received %s.'))
+            ->toThrow(InvalidArgumentException::class, 'Received string.');
+        expect($loads)->toBe([$class]);
+    } finally {
+        spl_autoload_unregister($loader);
+    }
+});

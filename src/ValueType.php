@@ -72,15 +72,35 @@ enum ValueType: string
      * CallableFirst is used only when Callable is among the expected types.
      *
      * @param self|non-empty-list<self> $expected
-     * @param string|null $message Custom mismatch message; every literal %s is replaced with the actual category name.
-     * @throws InvalidArgumentException If the expected list is invalid or no type matches.
+     * @param self|string ...$otherOrMessage Additional expected types and, optionally, one final message.
+     *        Every literal %s in the message is replaced with the actual category name.
+     *        The message can also be supplied as the named argument message.
+     * @throws InvalidArgumentException If the arguments are malformed or no type matches.
      */
     public static function expect(
         mixed $value,
         self|array $expected,
-        ?string $message = null,
+        self|string ...$otherOrMessage,
     ): self {
         $types = $expected instanceof self ? [$expected] : self::validateExpected($expected);
+        $message = null;
+
+        foreach ($otherOrMessage as $key => $argument) {
+            if ($message !== null) {
+                throw new InvalidArgumentException('The mismatch message must be the final argument.');
+            }
+
+            if (is_string($key) && ($key !== 'message' || !is_string($argument))) {
+                throw new InvalidArgumentException('Only the mismatch message may be passed as a named variadic argument.');
+            }
+
+            if ($argument instanceof self) {
+                $types[] = $argument;
+            } else {
+                $message = $argument;
+            }
+        }
+
         $mode = in_array(self::Callable, $types, true) ? TypeMode::CallableFirst : TypeMode::Native;
         $actual = self::of($value, $mode);
 

@@ -55,6 +55,20 @@ final class ValueTypeBench
         }
     }
 
+    public function benchExpectVariadic(): void
+    {
+        if (ValueType::expect($this->value, ValueType::Float, ValueType::Int) !== ValueType::Int) {
+            throw new \LogicException('Unexpected type.');
+        }
+    }
+
+    public function benchExpectCallableVariadic(): void
+    {
+        if (ValueType::expect('strlen', ValueType::String, ValueType::Callable) !== ValueType::Callable) {
+            throw new \LogicException('Unexpected callable type.');
+        }
+    }
+
     public function benchExpectCallable(): void
     {
         if (ValueType::expect('strlen', [ValueType::String, ValueType::Callable]) !== ValueType::Callable) {
