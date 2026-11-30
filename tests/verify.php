@@ -72,10 +72,10 @@ try {
             [ValueType::nameOf($value), $actualClass],
             [ValueType::of($value, TypeMode::Native)->value, $native],
             [ValueType::nameOf($value, TypeMode::Native), $nativeName],
-            [ValueType::expect($value, ValueType::from($expected))->value, $expected],
-            [ValueType::expect($value, [ValueType::from($native)])->value, $native],
-            [ValueType::expect($value, ValueType::from($native), ValueType::from($expected))->value, $expected],
-            [ValueType::expect($value, [ValueType::from($expected)], ValueType::from($native), 'Unused %s')->value, $expected],
+            [ValueType::expect('Unexpected %s.', $value, ValueType::from($expected))->value, $expected],
+            [ValueType::expect('Unexpected %s.', $value, ValueType::from($native))->value, $native],
+            [ValueType::expect('Unexpected %s.', $value, ValueType::from($native), ValueType::from($expected))->value, $expected],
+            [ValueType::expect('Unused %s', $value, ...[ValueType::from($expected), ValueType::from($native)])->value, $expected],
         ] as [$actual, $wanted]) {
             if ($actual !== $wanted) {
                 throw new RuntimeException(sprintf('Expected %s, got %s.', $wanted, $actual));
@@ -90,9 +90,9 @@ try {
             $actual = $first === ValueType::Callable ? $expected : $native;
             $success = $first->value === $actual ? $actual : null;
             checkExpectation(
-                static fn() => ValueType::expect($value, $first),
+                static fn() => ValueType::expect("Expected {$first->value}, got %s.", $value, $first),
                 $success,
-                "Expected one of [{$first->value}], got {$actual}.",
+                "Expected {$first->value}, got {$actual}.",
             );
             ++$expectations;
 
@@ -101,10 +101,11 @@ try {
                 $success = $actual === $first->value || $actual === $second->value ? $actual : null;
                 $failure = "Expected one of [{$first->value}, {$second->value}], got {$actual}.";
 
-                checkExpectation(static fn() => ValueType::expect($value, [$first, $second]), $success, $failure);
-                checkExpectation(static fn() => ValueType::expect($value, $first, $second), $success, $failure);
+                $message = "Expected one of [{$first->value}, {$second->value}], got %s.";
+                checkExpectation(static fn() => ValueType::expect($message, $value, ...[$first, $second]), $success, $failure);
+                checkExpectation(static fn() => ValueType::expect($message, $value, $first, $second), $success, $failure);
                 checkExpectation(
-                    static fn() => ValueType::expect($value, $first, $second, message: 'Actual %s.'),
+                    static fn() => ValueType::expect('Actual %s.', $value, $first, $second),
                     $success,
                     "Actual {$actual}.",
                 );

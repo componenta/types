@@ -70,73 +70,23 @@ enum ValueType: string
      * Return the detected category if it matches any expected type.
      *
      * CallableFirst is used only when Callable is among the expected types.
+     * Each literal %s in the message is replaced with the actual category name.
      *
-     * @param self|non-empty-list<self> $expected
-     * @param self|string ...$otherOrMessage Additional expected types and, optionally, one final message.
-     *        Every literal %s in the message is replaced with the actual category name.
-     *        The message can also be supplied as the named argument message.
-     * @throws InvalidArgumentException If the arguments are malformed or no type matches.
+     * @throws InvalidArgumentException If no expected types are supplied or none matches.
      */
-    public static function expect(
-        mixed $value,
-        self|array $expected,
-        self|string ...$otherOrMessage,
-    ): self {
-        $types = $expected instanceof self ? [$expected] : self::validateExpected($expected);
-        $message = null;
-
-        foreach ($otherOrMessage as $key => $argument) {
-            if ($message !== null) {
-                throw new InvalidArgumentException('The mismatch message must be the final argument.');
-            }
-
-            if (\is_string($key) && ($key !== 'message' || !\is_string($argument))) {
-                throw new InvalidArgumentException('Only the mismatch message may be passed as a named variadic argument.');
-            }
-
-            if ($argument instanceof self) {
-                $types[] = $argument;
-            } else {
-                $message = $argument;
-            }
+    public static function expect(string $message, mixed $value, self ...$expected): self
+    {
+        if ($expected === []) {
+            throw new InvalidArgumentException('At least one expected type is required.');
         }
 
-        $mode = \in_array(self::Callable, $types, true) ? TypeMode::CallableFirst : TypeMode::Native;
+        $mode = \in_array(self::Callable, $expected, true) ? TypeMode::CallableFirst : TypeMode::Native;
         $actual = self::of($value, $mode);
 
-        if (\in_array($actual, $types, true)) {
+        if (\in_array($actual, $expected, true)) {
             return $actual;
         }
 
-        throw new InvalidArgumentException($message === null
-            ? \sprintf(
-                'Expected one of [%s], got %s.',
-                \implode(', ', \array_map(static fn(self $type): string => $type->value, $types)),
-                $actual->value,
-            )
-            : \str_replace('%s', $actual->value, $message),
-        );
-    }
-
-    /**
-     * Validate the entire list before inspecting the value, and snapshot its entries.
-     *
-     * @param array<array-key, mixed> $expected
-     * @return non-empty-list<self>
-     * @throws InvalidArgumentException
-     */
-    private static function validateExpected(array $expected): array
-    {
-        if ($expected === [] || !\array_is_list($expected)) {
-            throw new InvalidArgumentException('Expected types must be a non-empty list of ValueType cases.');
-        }
-
-        return \array_map(static function (mixed $type): self {
-            if (!$type instanceof self) {
-                throw new InvalidArgumentException('Each expected type must be a ValueType case.');
-            }
-
-            return $type;
-        }, $expected);
+        throw new InvalidArgumentException(\str_replace('%s', $actual->value, $message));
     }
 }

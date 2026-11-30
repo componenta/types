@@ -43,35 +43,28 @@ final class ValueTypeBench
 
     public function benchExpectSingle(): void
     {
-        if (ValueType::expect($this->value, ValueType::Int) !== ValueType::Int) {
-            throw new \LogicException('Unexpected type.');
-        }
-    }
-
-    public function benchExpectList(): void
-    {
-        if (ValueType::expect($this->value, [ValueType::Float, ValueType::Int]) !== ValueType::Int) {
+        if (ValueType::expect('Unexpected %s.', $this->value, ValueType::Int) !== ValueType::Int) {
             throw new \LogicException('Unexpected type.');
         }
     }
 
     public function benchExpectVariadic(): void
     {
-        if (ValueType::expect($this->value, ValueType::Float, ValueType::Int) !== ValueType::Int) {
+        if (ValueType::expect('Unexpected %s.', $this->value, ValueType::Float, ValueType::Int) !== ValueType::Int) {
             throw new \LogicException('Unexpected type.');
         }
     }
 
-    public function benchExpectCallableVariadic(): void
+    public function benchExpectUnpacked(): void
     {
-        if (ValueType::expect('strlen', ValueType::String, ValueType::Callable) !== ValueType::Callable) {
-            throw new \LogicException('Unexpected callable type.');
+        if (ValueType::expect('Unexpected %s.', $this->value, ...[ValueType::Float, ValueType::Int]) !== ValueType::Int) {
+            throw new \LogicException('Unexpected type.');
         }
     }
 
     public function benchExpectCallable(): void
     {
-        if (ValueType::expect('strlen', [ValueType::String, ValueType::Callable]) !== ValueType::Callable) {
+        if (ValueType::expect('Unexpected %s.', 'strlen', ValueType::String, ValueType::Callable) !== ValueType::Callable) {
             throw new \LogicException('Unexpected callable type.');
         }
     }
