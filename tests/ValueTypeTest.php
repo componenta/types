@@ -34,7 +34,7 @@ test('actual runtime types are mutually exclusive and canonical', function (): v
         [$anonymous, ValueType::Object, 'object'],
         [static fn() => null, ValueType::Callable, 'callable'],
         [$stream, ValueType::Resource, 'resource'],
-        [$closed, ValueType::ClosedResource, 'resource (closed)'],
+        [$closed, ValueType::Resource, 'resource'],
     ];
 
     try {
@@ -166,13 +166,20 @@ test('class autoload is permitted when checking callable values', function (): v
     }
 });
 
-test('resource classification follows changes to the live handle', function (): void {
+test('closing a handle preserves the resource category for every reference', function (): void {
     $resource = fopen('php://temp', 'w+');
     $copy = $resource;
-    expect(ValueType::of($resource))->toBe(ValueType::Resource);
-    fclose($resource);
-    expect(ValueType::of($resource))->toBe(ValueType::ClosedResource)
-        ->and(ValueType::of($copy))->toBe(ValueType::ClosedResource);
+    try {
+        expect(is_resource($resource))->toBeTrue()
+            ->and(ValueType::of($resource))->toBe(ValueType::Resource);
+    } finally {
+        fclose($resource);
+    }
+
+    expect(is_resource($copy))->toBeFalse()
+        ->and(ValueType::of($resource))->toBe(ValueType::Resource)
+        ->and(ValueType::of($copy))->toBe(ValueType::Resource)
+        ->and(ValueType::nameOf($copy))->toBe('resource');
 });
 
 
@@ -192,8 +199,24 @@ test('recursive arrays and references are classified without traversal', functio
 });
 
 test('native enum cases and canonical names remain stable', function (): void {
-    expect(array_map(static fn(ValueType $type): string => $type->value, ValueType::cases()))
-        ->toBe(['null', 'bool', 'int', 'float', 'string', 'array', 'object', 'callable', 'resource', 'resource (closed)', 'unknown type']);
+    expect(array_column(ValueType::cases(), 'value', 'name'))->toBe([
+        'Null' => 'null',
+        'Bool' => 'bool',
+        'Int' => 'int',
+        'Float' => 'float',
+        'String' => 'string',
+        'Array' => 'array',
+        'Object' => 'object',
+        'Callable' => 'callable',
+        'Resource' => 'resource',
+    ]);
+});
+
+test('PHP diagnostic labels are not category names', function (): void {
+    foreach (['resource (closed)', 'unknown type'] as $label) {
+        expect(ValueType::tryFrom($label))->toBeNull()
+            ->and(ValueType::of($label))->toBe(ValueType::String);
+    }
 });
 
 
@@ -464,18 +487,18 @@ test('expect propagates autoloader exceptions unchanged and permits reentrant cl
     }
 });
 
-test('expect uses the current resource state even when expected types are unchanged', function (): void {
+test('expect accepts open and closed handles as resources', function (): void {
     $resource = fopen('php://temp', 'w+');
-    $types = [ValueType::Resource, ValueType::ClosedResource];
     try {
-        expect(ValueType::expect('', $resource, ...$types))->toBe(ValueType::Resource);
+        expect(ValueType::expect('', $resource, ValueType::Resource))->toBe(ValueType::Resource);
     } finally {
         fclose($resource);
     }
 
-    expect(ValueType::expect('', $resource, ...$types))->toBe(ValueType::ClosedResource);
-    expect(fn() => ValueType::expect('', $resource, ValueType::Resource))
-        ->toThrow(InvalidArgumentException::class, 'Expected one of [resource], got resource (closed).');
+    expect(ValueType::expect('', $resource, ValueType::Resource))->toBe(ValueType::Resource)
+        ->and(ValueType::expect('', $resource, ValueType::Callable, ValueType::Resource))->toBe(ValueType::Resource);
+    expect(fn() => ValueType::expect('', $resource, ValueType::Object))
+        ->toThrow(InvalidArgumentException::class, 'Expected one of [object], got resource.');
 });
 
 

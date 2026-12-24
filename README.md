@@ -61,10 +61,10 @@ The required first argument is the mismatch message. Each literal %s is substitu
 | Object | object |
 | Callable | callable |
 | Resource | resource |
-| ClosedResource | resource (closed) |
-| Unknown | unknown type |
 
-Unknown represents PHP's defensive native gettype() fallback, not an ordinary userland type. Closed resources remain distinct from open resources. Valid function names, static-method names, callable pairs, closures and invokable objects are classified as Callable. Non-callable strings, arrays and objects retain their original category. Context-dependent callable forms are checked from global scope, not the caller's or enum's private/protected scope.
+Open and closed handles share the `Resource` category. After `fclose($stream)`, `ValueType::of($stream)` and `ValueType::expect('', $stream, ValueType::Resource)` still return `ValueType::Resource`, and `ValueType::nameOf($stream)` returns `'resource'`. Use `is_resource($stream)` to check whether the handle is open.
+
+Valid function names, static-method names, callable pairs, closures and invokable objects are classified as Callable. Non-callable strings, arrays and objects retain their original category. Context-dependent callable forms are checked from global scope, not the caller's or enum's private/protected scope.
 
 For objects, `nameOf()` returns the exact engine identifier (including anonymous class identifiers and the original declaration name when an alias was used). For diagnostic labels with resource subtypes or shortened anonymous class names, use PHP's get_debug_type().
 

@@ -19,9 +19,8 @@ enum ValueType: string
     case Array = 'array';
     case Object = 'object';
     case Callable = 'callable';
+    /** Includes both open and closed handles. */
     case Resource = 'resource';
-    case ClosedResource = 'resource (closed)';
-    case Unknown = 'unknown type';
 
     /** Determine the runtime category according to the selected mode. */
     public static function of(mixed $value, TypeMode $mode = TypeMode::CallableFirst): self
@@ -48,6 +47,7 @@ enum ValueType: string
             'boolean' => self::Bool,
             'integer' => self::Int,
             'double' => self::Float,
+            'resource (closed)' => self::Resource,
             default => self::from($native),
         };
     }

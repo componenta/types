@@ -106,11 +106,10 @@ for ($mask = 1, $limit = 1 << count($cases); $mask < $limit; ++$mask) {
 
 try {
     foreach ($values as $value) {
-        // Use the independent native diagnostic API for scalar and closed-resource
-        // labels; normalize object and open-resource diagnostics to their categories.
+        // Identify the closed fixture independently of the engine's diagnostic label.
         $native = match (true) {
             is_object($value) => 'object',
-            is_resource($value) => 'resource',
+            is_resource($value), $value === $closed => 'resource',
             default => get_debug_type($value),
         };
         $expected = is_callable($value) ? 'callable' : $native;
